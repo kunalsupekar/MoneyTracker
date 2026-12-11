@@ -29,10 +29,10 @@ try {
   } else {
     await db.query('begin');
     await db.query(
-      `insert into settings (id, card_name, card_limit, statement_day, income, monthly_pay, use_collected)
-       values (1, $1, $2, $3, $4, $5, $6)`,
+      `insert into settings (id, card_name, card_limit, statement_day, income, monthly_pay, use_collected, balance_as_of)
+       values (1, $1, $2, $3, $4, $5, $6, $7)`,
       [seed.card?.name || 'Slice', seed.card?.limit || 0, seed.card?.statementDay || null,
-       seed.income || 0, seed.monthlyPay || 0, seed.useCollected !== false]);
+       seed.income || 0, seed.monthlyPay || 0, seed.useCollected !== false, asOf]);
 
     for (const [i, f] of (seed.fixed || []).entries())
       await db.query('insert into fixed_costs (name, amount, sort) values ($1, $2, $3)', [f.name, f.amount || 0, i]);

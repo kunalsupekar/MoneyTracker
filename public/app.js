@@ -423,7 +423,7 @@ function openSheet(k = 'spend', preset = {}) {
   $('f').reset();
   shareTouched = false; $('split-box').hidden = true; $('f-card').checked = true;
   $('f-date').value = today(); $('f-date').max = today();
-  setPaid(preset.paid || 'card'); cat = ''; fillCats();
+  setPaid(preset.paid || 'bank'); cat = ''; fillCats(); // Slice spends arrive by email, so manual spends are usually bank/UPI
   setKind(k);
   if (preset.rid) { $('f-amt').value = ''; fillPick(preset.rid); }
   if (preset.trip) fillTrips(preset.trip);

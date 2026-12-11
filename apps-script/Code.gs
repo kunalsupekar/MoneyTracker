@@ -92,7 +92,7 @@ function parseSlice(subject, body) {
   let kind = null;
   if (/\bspent on your slice/i.test(text) || /spent (?:on|using|via)/i.test(text)) kind = 'spend';
   else if (/refund|reversal|reversed|credited back/i.test(text)) kind = 'refund';          // TODO confirm with a refund email
-  else if (/payment (?:of .{0,30})?(?:has been )?(?:received|successful)|received (?:your |a )?payment|repayment (?:received|successful)/i.test(text)) kind = 'payment'; // TODO confirm
+  else if (/received your repayment|repayment of (?:₹|rs\.?|inr)|payment (?:of .{0,30})?(?:has been )?(?:received|successful)|received (?:your |a )?payment/i.test(text)) kind = 'payment'; // "We've received your repayment of ₹17,000 for the slice credit card"
   if (!kind) return 'skip';
 
   const a = text.match(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i);
@@ -103,8 +103,8 @@ function parseSlice(subject, body) {
   // "To <merchant> RRN ..." (capital T, no colon, so a forwarded email's "To: me" header never matches)
   let merchant = '';
   const m = text.match(/\bTo (.+?) (?:RRN|Ref|UPI Ref|Best,|Team slice)\b/) || text.match(/\b(?:at|to) ([A-Za-z0-9&@*.\-' ]{2,50}?)(?= (?:on|via|RRN)\b|[.,]|$)/);
-  if (m) merchant = m[1].trim().replace(/\s+/g, ' ');
-  if (!merchant && kind === 'payment') merchant = 'Slice bill payment';
+  if (m && !/^(?:your|the|slice)\b/i.test(m[1])) merchant = m[1].trim().replace(/\s+/g, ' ');
+  if (kind === 'payment') merchant = 'Slice bill payment';
 
   let date = null;
   const d = text.match(/Transaction date:? (\d{1,2})[-\/ ]([A-Za-z]{3,9}|\d{1,2})[-\/ ](\d{2,4})/i) ||

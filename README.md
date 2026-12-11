@@ -55,7 +55,15 @@ Open the site in **Safari**, tap **Share → Add to Home Screen**. It opens full
 Main Gmail --(filter forwards Slice alerts)--> dedicated Gmail --(Apps Script, every 5 min)--> /api/ingest --> Neon
 ```
 
-Each Slice alert ("₹80 spent on your slice credit card ... To <merchant> ... RRN <number>") becomes a card spend in the app, dated from the email, with a category guessed from the merchant. The **RRN** is the duplicate check, so a transaction is added once however many times its email arrives. Bank/UPI spends from your bank account you still add with **+ → Spend → Bank / UPI**.
+What it reads (formats taken from real Slice emails, Dec 2026):
+
+| Slice email | Becomes |
+|---|---|
+| "₹80 spent on your slice credit card ... To <merchant> ... RRN <n>" | card spend, category guessed from the merchant |
+| "We've received your repayment of ₹17,000 for the slice credit card" | bill payment (card outstanding goes down) |
+| "You've added ₹620 to your Vacation atom" | saving named "Vacation atom" |
+
+So for Slice you never add spends or bill payments by hand: only bank/UPI spends. Card movements dated on or before the opening-balance date (`settings.balance_as_of`, 6 Dec 2026) still show in Spends, but they don't change the card balance again, because the opening balance already includes them. The **RRN** is the duplicate check, so a transaction is added once however many times its email arrives. Bank/UPI spends from your bank account you still add with **+ → Spend → Bank / UPI**.
 
 ### A. One-time setup
 

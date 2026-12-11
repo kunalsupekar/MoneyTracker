@@ -10,6 +10,8 @@ create table if not exists settings (
   monthly_pay   numeric(12,2) not null default 0,           -- net amount cleared off the card each month (plan)
   use_collected boolean not null default true               -- plan: money collected from people goes to the card
 );
+-- Card movements dated on or before balance_as_of are already inside the opening balance.
+alter table settings add column if not exists balance_as_of date;
 
 create table if not exists fixed_costs (
   id     serial primary key,
@@ -72,14 +74,17 @@ create index if not exists entries_receivable_idx on entries (receivable_id) whe
 create index if not exists entries_trip_idx on entries (trip_id) where trip_id is not null;
 
 -- The accounting rules from CLAUDE.md, in one place.
+-- Movements dated on or before settings.balance_as_of are already inside the opening balance (an adjustment),
+-- so they show in Spends but don't move the card again.
 create or replace view card_outstanding as
 select coalesce(sum(case
-         when type = 'adjustment'                              then amount
-         when type in ('expense', 'trip_expense') and on_card  then amount   -- bank/UPI spends don't touch the card
-         when type = 'refund' and on_card                      then -amount
-         when type = 'card_payment'                            then -amount
+         when e.type = 'adjustment'                                then e.amount
+         when s.balance_as_of is not null and e.date <= s.balance_as_of then 0
+         when e.type in ('expense', 'trip_expense') and e.on_card  then e.amount   -- bank/UPI spends don't touch the card
+         when e.type = 'refund' and e.on_card                      then -e.amount
+         when e.type = 'card_payment'                              then -e.amount
          else 0 end), 0) as amount
-from entries;
+from entries e left join settings s on s.id = 1;
 
 -- Savings balance: money put away minus money taken out.
 create or replace view savings_total as
