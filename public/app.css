@@ -271,3 +271,82 @@ dialog.sheet[open]{animation:up .25s cubic-bezier(.2,.8,.2,1)}
 .sv-set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;padding:4px 0 14px}
 .sv-set .field{margin-top:6px}
 .sv-set .btn{min-height:48px}
+
+/* ================= the fun bits ================= */
+:root{--pig:#ffd9e6;--pig2:#ffbcd3;--gold:#f5b941;--gold2:#b7791f}
+@media (prefers-color-scheme:dark){:root{--pig:#5b3446;--pig2:#7a4860;--gold:#e8a92c;--gold2:#ffd27a}}
+.ok{color:var(--ok)}
+
+/* insights: swipeable cards */
+.ins-wrap{margin:4px 0 12px}
+.ins-h{display:flex;justify-content:space-between;align-items:baseline;margin:0 2px 8px}
+.ins-h h2{margin:0;font-size:18px}
+.insights{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:2px 14px 6px;scrollbar-width:none}
+.insights::-webkit-scrollbar{display:none}
+.ins{flex:none;width:min(62vw,220px);scroll-snap-align:start;display:grid;gap:2px;align-content:start;text-align:left;padding:14px;border-radius:18px;border:1px solid var(--line);background:var(--card);font:inherit;color:inherit;box-shadow:var(--shadow)}
+.ins .ie{font-size:30px;line-height:1.1;margin-bottom:6px}
+.ins .it{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.ins .iv{font:600 21px/1.2 var(--serif);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ins .is{font-size:13px;color:var(--mute)}
+.ins.bad .iv{color:var(--red)}
+.ins:nth-child(3n+1){background:linear-gradient(160deg,color-mix(in srgb,var(--blue) 9%,var(--card)),var(--card) 60%)}
+.ins:nth-child(3n+2){background:linear-gradient(160deg,color-mix(in srgb,var(--gold) 16%,var(--card)),var(--card) 60%)}
+.ins:nth-child(3n){background:linear-gradient(160deg,color-mix(in srgb,var(--pig2) 30%,var(--card)),var(--card) 60%)}
+
+/* piggy + journey side by side on wider screens, stacked on a phone */
+.duo{display:grid;gap:12px;margin-bottom:12px}
+.duo .card{margin:0}
+@media (min-width:560px){.duo{grid-template-columns:1fr 1fr}}
+.piggy-card{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:center;padding:12px 16px 12px 8px;background:linear-gradient(150deg,color-mix(in srgb,var(--pig) 55%,var(--card)),var(--card) 70%)}
+.pig-txt{display:grid;gap:3px}
+.pig-txt .mid{font-size:26px}
+.piggy-plan{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:center;margin:4px 0 8px}
+
+.pig{display:block;width:100%;overflow:visible}
+.pig-body{fill:var(--pig)}
+.pig-line,.pig-leg,.pig-ear,.pig-snout{stroke:var(--ink);stroke-width:3.5;stroke-linejoin:round}
+.pig-line{fill:none}
+.pig-leg,.pig-ear,.pig-snout{fill:var(--pig2)}
+.pig-ear.back{fill:var(--pig)}
+.pig-dot,.pig-slot{fill:var(--ink)}
+.pig-cheek{fill:#ff6f9f;opacity:.35}
+.pig-tail{fill:none;stroke:var(--ink);stroke-width:3.5;stroke-linecap:round}
+.pig-fill{transition:transform 1.6s cubic-bezier(.2,.8,.2,1)}
+.pig-wave path{fill:var(--gold)}
+.pig-wave{animation:pigwave 2.6s linear infinite}
+@keyframes pigwave{to{transform:translateX(-40px)}}
+.coin circle{fill:var(--gold);stroke:var(--gold2);stroke-width:2}
+.coin text{font:700 12px var(--sans);fill:var(--gold2);text-anchor:middle}
+.coin{opacity:0;animation:coindrop .8s cubic-bezier(.55,0,.85,.4) both}
+@keyframes coindrop{0%{transform:translateY(-46px);opacity:0}15%{opacity:1}80%{opacity:1}100%{transform:translateY(46px);opacity:0}}
+button.piggy-card:active .pig{transform:rotate(-4deg);transition:transform .15s}
+
+/* debt-free journey */
+.journey{display:grid;gap:3px;align-content:start;background:linear-gradient(150deg,color-mix(in srgb,var(--blue) 10%,var(--card)),var(--card) 70%)}
+.jt{display:flex;align-items:center;margin-top:14px}
+.jd{flex:none;width:14px;height:14px;border-radius:50%;background:var(--blue2);display:grid;place-items:center;font-size:11px}
+.jd.gap{background:none;width:auto;color:var(--mute)}
+.jd.you{width:30px;height:30px;font-size:16px;background:var(--card);border:2px solid var(--blue);animation:pulse 2s ease-in-out infinite}
+.jd.flag{width:30px;height:30px;font-size:17px;background:var(--card);border:2px dashed var(--ok)}
+.jl{flex:1;height:3px;min-width:4px;background:repeating-linear-gradient(90deg,var(--blue2) 0 6px,transparent 6px 10px)}
+.jm{display:flex;justify-content:space-between;margin-top:6px}
+@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--blue) 18%,transparent)}}
+
+/* savings goals */
+.sv-place summary .t{display:grid;gap:4px;min-width:0}
+.sv-place summary .sub{font-size:12px;color:var(--mute);font-weight:400}
+.gbar{display:block;width:140px;max-width:100%;height:6px;border-radius:3px;background:var(--panel);overflow:hidden}
+.gbar i{display:block;height:100%;background:var(--gold);border-radius:3px}
+.sv-goal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;padding:2px 0 4px}
+.sv-goal .field{margin-top:6px}
+.sv-goal .btn{min-height:48px}
+
+/* confetti */
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden}
+.confetti i{position:absolute;top:-14px;width:8px;height:13px;border-radius:2px;animation:fall 2.6s cubic-bezier(.25,.6,.45,1) forwards}
+@keyframes fall{to{transform:translate(var(--dx),106vh) rotate(var(--r))}}
+
+@media (min-width:900px){
+  #v-home>.ins-wrap,#v-home>.duo{grid-column:1/-1}
+  .insights{margin:0;padding:2px 0 6px}
+}

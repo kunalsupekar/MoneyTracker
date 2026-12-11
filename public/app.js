@@ -83,6 +83,7 @@ function go(v, scrollTo) {
   $('hdr-title').textContent = $('v-' + v).dataset.title;
   try { sessionStorage.setItem('mt-view', v); } catch {}
   if (v === 'spends') { renderSpends(); loadSpends(); }
+  if (scrollTo === 'savings' && S && !(S.goals || []).length) { const d = document.querySelector('#sv-where details'); if (d) d.open = true; }
   if (scrollTo) $(scrollTo)?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
 }
 
@@ -117,7 +118,7 @@ function nextStatement(day) {
 function render() {
   if (!S) return;
   const D = derive();
-  renderHome(D); renderPeople(D); renderPlan(D); renderSavings(); renderMore(D);
+  renderHome(D); renderPeople(D); renderPlan(D); renderSavings(); renderMore(D); renderFun(D);
 }
 
 const TYPE = {
@@ -287,13 +288,17 @@ function renderSavings() {
   const open = new Set([...document.querySelectorAll('#sv-where details[open]')].map(d => d.dataset.place));
   const entries = sv.entries || [];
   $('sv-where').innerHTML = sv.byWhere.map(w => {
-    const list = entries.filter(e => e.place === w.name);
+    const list = entries.filter(e => e.place === w.name), goal = (S.goals || []).find(g => g.name === w.name);
     return `<details class="sv-place" data-place="${esc(w.name)}" ${open.has(w.name) ? 'open' : ''}>
-      <summary><span class="t">${esc(w.name)}</span><span class="amt num">${inr(w.total)}</span></summary>
+      <summary><span class="t">${esc(w.name)}${goal ? `<span class="sub">${Math.round(Math.min(w.total / goal.target, 1) * 100)}% of ${inr(goal.target)} goal</span><span class="gbar"><i style="width:${Math.min(w.total / goal.target * 100, 100).toFixed(1)}%"></i></span>` : `<span class="sub">No goal yet</span>`}</span><span class="amt num">${inr(w.total)}</span></summary>
       <ul class="rows">${list.map(e => `<li><div><div class="t">${e.type === 'saving' ? 'Added' : 'Took out'}</div>
           <div class="sub">${shortDate(e.date)}${e.source === 'email' ? ' <span class="badge">email</span>' : ''}</div></div>
         <div class="amt ${e.type === 'saving' ? '' : 'down'}">${e.type === 'saving' ? '' : '−'}${inr(e.amount)}</div>
         <button type="button" class="x" data-act="del" data-id="${e.id}" aria-label="Delete ${inr(e.amount)} ${esc(w.name)}">✕</button></li>`).join('')}</ul>
+      <form class="sv-goal" data-place="${esc(w.name)}">
+        <label class="field">🎯 Goal for ${esc(w.name)} (₹)<input type="text" inputmode="numeric" value="${goal ? Math.round(goal.target) : ''}" placeholder="e.g. 25000 for the Kashmir trip" autocomplete="off"></label>
+        <button type="submit" class="btn sm">Save goal</button>
+      </form>
       <form class="sv-set" data-place="${esc(w.name)}" data-total="${w.total}">
         <label class="field">Correct the balance to (₹)<input type="text" inputmode="decimal" placeholder="Balance shown in the app" autocomplete="off"></label>
         <button type="submit" class="btn sm pri">Set balance</button>
@@ -302,6 +307,14 @@ function renderSavings() {
   }).join('');
 }
 
+$('sv-where').addEventListener('submit', async e => {
+  const f = e.target.closest('.sv-goal'); if (!f) return;
+  e.preventDefault();
+  const v = f.querySelector('input').value.trim(), target = v === '' ? null : num(v);
+  if (target !== null && target <= 0) { f.querySelector('input').focus(); return; }
+  f.querySelector('input').blur();
+  await write('/api/goals', { method: 'PUT', body: { name: f.dataset.place, target } }, target ? `🎯 Goal set: ${inr(target)}` : 'Goal removed');
+});
 // "Correct the balance": record the difference as a saving or a withdrawal under the same name.
 $('sv-where').addEventListener('submit', async e => {
   const f = e.target.closest('.sv-set'); if (!f) return;
@@ -315,6 +328,130 @@ $('sv-where').addEventListener('submit', async e => {
   const res = await write('/api/entries', { method: 'POST', body: { kind: diff > 0 ? 'save' : 'withdraw', amount: Math.abs(diff), note: place, date: today() } });
   if (res) toast(`${place} set to ${inr(target)}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
 });
+
+// ---------------------------------------------------------------- the fun bits: piggy bank, insights, journey
+const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const pigShown = {};          // fill level each piggy currently shows, so it animates from there
+let counted = false;          // big numbers count up once per app open
+
+/** A piggy bank drawn in SVG, filled with gold to `pct` (0..1). */
+function piggy(id, pct, drop) {
+  const p = Math.max(0, Math.min(pct || 0, 1)), from = pigShown[id] ?? 0;
+  const lvl = v => (148 - v * 112).toFixed(1);   // body spans y 36..148
+  let wave = 'M-120 0';
+  for (let x = -120; x < 340; x += 40) wave += ' q10 -6 20 0 t20 0';
+  wave += ' V220 H-120 Z';
+  const coins = drop ? [0, 0.25, 0.5].map((d, i) => `<g class="coin" style="animation-delay:${d + 0.2}s"><circle cx="${97 + i * 4}" cy="0" r="10"/><text x="${97 + i * 4}" y="4">₹</text></g>`).join('') : '';
+  setTimeout(() => { const g = document.querySelector(`#pig-${id} .pig-fill`); if (g) g.style.transform = `translateY(${lvl(p)}px)`; pigShown[id] = p; }, drop ? 900 : 60);
+  return `<svg class="pig" id="pig-${id}" viewBox="0 0 220 175" role="img" aria-label="Piggy bank, ${Math.round(p * 100)}% full">
+    <defs><clipPath id="pc-${id}"><ellipse cx="100" cy="92" rx="74" ry="56"/></clipPath></defs>
+    <path class="pig-tail" d="M28 88 c-12 -2 -16 -14 -8 -18 c7 -3 10 6 3 9 c-4 2 -8 -2 -6 -6"/>
+    <rect class="pig-leg" x="48" y="128" width="20" height="34" rx="7"/><rect class="pig-leg" x="76" y="132" width="20" height="32" rx="7"/>
+    <rect class="pig-leg" x="110" y="132" width="20" height="32" rx="7"/><rect class="pig-leg" x="136" y="128" width="20" height="34" rx="7"/>
+    <path class="pig-ear back" d="M112 46 L118 16 L138 42 Z"/>
+    <ellipse class="pig-body" cx="100" cy="92" rx="74" ry="56"/>
+    <g clip-path="url(#pc-${id})"><g class="pig-fill" style="transform:translateY(${lvl(from)}px)"><g class="pig-wave"><path d="${wave}"/></g></g></g>
+    <ellipse class="pig-line" cx="100" cy="92" rx="74" ry="56"/>
+    <path class="pig-ear" d="M132 44 L146 14 L160 48 Z"/>
+    <ellipse class="pig-snout" cx="176" cy="100" rx="17" ry="20"/>
+    <circle class="pig-dot" cx="171" cy="96" r="2.8"/><circle class="pig-dot" cx="181" cy="104" r="2.8"/>
+    <circle class="pig-dot" cx="150" cy="78" r="5"/><circle class="pig-cheek" cx="152" cy="108" r="8"/>
+    <rect class="pig-slot" x="84" y="42" width="34" height="7" rx="3.5"/>
+    <g class="pig-coins">${coins}</g>
+  </svg>`;
+}
+
+function savingsGoal() {
+  const sv = S.savings || { total: 0, byWhere: [] }, goals = S.goals || [];
+  const withGoal = goals.map(g => ({ ...g, saved: (sv.byWhere.find(w => w.name === g.name) || {}).total || 0 }));
+  const target = sum(withGoal, g => g.target), saved = sum(withGoal, g => Math.min(g.saved, g.target));
+  return { total: sv.total, target, pct: target ? saved / target : 0, goals: withGoal };
+}
+
+function renderFun(D) {
+  const sv = S.savings || { total: 0, thisMonth: 0 }, G = savingsGoal();
+  const last = store.get('mt-pig-total'), drop = last != null && sv.total > last + 0.5 && !REDUCE;
+  store.set('mt-pig-total', sv.total);
+  const goalLine = G.target
+    ? `<b>${Math.round(G.pct * 100)}%</b> of your ${inr(G.target)} goal${G.pct >= 1 ? ' 🎉' : ` · ${inr(Math.max(G.target - Math.min(G.total, G.target), 0))} to go`}`
+    : 'Give your piggy a goal: open it to set one';
+  const pigText = `<div class="pig-txt"><div class="lbl">🐷 Savings</div><div class="mid num" data-count="${sv.total}">${inr(sv.total)}</div>
+      <div class="small">${goalLine}</div>${sv.thisMonth > 0 ? `<div class="small ok">+${inr(sv.thisMonth)} this month</div>` : ''}</div>`;
+  $('piggy-home').innerHTML = piggy('home', G.pct, drop) + pigText;
+  $('piggy-plan').innerHTML = piggy('plan', G.pct, false) + `<div class="pig-txt"><div class="small">${goalLine}</div></div>`;
+  if (drop) setTimeout(() => toast(`🪙 +${inr(sv.total - last)} into the piggy`), 400);
+
+  // goals newly reached -> confetti
+  const done = new Set(store.get('mt-goals-done') || []);
+  for (const g of G.goals) if (g.saved >= g.target && !done.has(g.name)) { done.add(g.name); setTimeout(() => { confetti(); toast(`🎉 ${g.name} goal of ${inr(g.target)} reached!`); }, 700); }
+  for (const n of [...done]) if (!G.goals.some(g => g.name === n && g.saved >= g.target)) done.delete(n);
+  store.set('mt-goals-done', [...done]);
+
+  renderJourney(D);
+  renderInsights(D);
+
+  if (!counted && !REDUCE) {
+    counted = true;
+    for (const el of [$('h-out'), $('piggy-home').querySelector('[data-count]')]) if (el) countUp(el, el === $('h-out') ? D.out : sv.total);
+  }
+}
+
+function renderJourney(D) {
+  const P = D.plan, el = $('journey');
+  if (!D.out) { el.innerHTML = `<div class="lbl">Debt-free journey</div><div class="mid">🎉 You made it</div><div class="small mute">The card is at 0%. Keep paying before each statement.</div>`; return; }
+  if (!P.pay) { el.innerHTML = `<div class="lbl">Debt-free journey</div><div class="mid">🗺️ Plan it</div><div class="small mute">Tell the app how much you can clear each month to see your finish line.</div>`; return; }
+  if (!P.done) { el.innerHTML = `<div class="lbl">Debt-free journey</div><div class="mid">⛰️ 3+ years</div><div class="small mute">Clear more than ${inr(P.pay)} a month to see the flag.</div>`; return; }
+  const steps = P.rows.slice(1);                      // after "Now": maybe "Collected", then months
+  const shown = steps.length > 9 ? [...steps.slice(0, 7), { l: '…', gap: true }, steps[steps.length - 1]] : steps;
+  el.innerHTML = `<div class="lbl">Debt-free journey</div>
+    <div class="mid">🏁 ${esc(P.when)}</div>
+    <div class="small mute">${P.months} month${P.months === 1 ? '' : 's'} to go · ${inr(D.out)} left</div>
+    <div class="jt" aria-hidden="true"><span class="jd you" title="You are here">🏃</span>${shown.map((s, i) =>
+      `<span class="jl"></span><span class="jd ${s.gap ? 'gap' : ''} ${i === shown.length - 1 ? 'flag' : ''}" title="${esc(s.l)}: ${s.gap ? '' : inr(s.v)}">${i === shown.length - 1 ? '🏁' : s.l === 'Collected' ? '🤝' : s.gap ? '…' : ''}</span>`).join('')}</div>
+    <div class="jm small mute"><span>Now</span><span>${esc(P.when)}</span></div>`;
+}
+
+function renderInsights(D) {
+  const I = S.insights, el = $('insights');
+  if (!I) { el.innerHTML = ''; return; }
+  const sp = S.month.spend || { card: 0, bank: 0 }, trip = S.month.byType.trip_expense || 0;
+  const spent = Math.max(sp.card + sp.bank, 0) + trip, cards = [];
+  if (I.favourite && I.favourite.n > 1) cards.push({ e: ICON[I.favourite.category] && I.favourite.category !== 'Other' ? ICON[I.favourite.category] : '⭐', t: 'Favourite spot', v: I.favourite.name, s: `${I.favourite.n} visits · ${inr(I.favourite.total)}` });
+  if (I.biggest) cards.push({ e: '💥', t: 'Biggest spend', v: inr(I.biggest.amount), s: `${I.biggest.name} · ${shortDate(I.biggest.date)}` });
+  const free = Math.max(I.day - I.spendDays, 0);
+  cards.push({ e: free >= I.day / 2 ? '🧘' : '📅', t: 'No-spend days', v: `${free} of ${I.day}`, s: free ? (free >= I.day / 2 ? 'More calm days than spending days' : 'Days without a single spend') : 'Something every day so far' });
+  if (I.prev && I.prev.full > 1000 && I.isCurrent) {
+    const d = spent - I.prev.toDate, pct = I.prev.toDate ? Math.round(Math.abs(d) / I.prev.toDate * 100) : 0;
+    cards.push({ e: d <= 0 ? '📉' : '📈', t: 'Vs last month', v: d <= 0 ? `${pct}% less` : `${pct}% more`, s: `${inr(spent)} vs ${inr(I.prev.toDate)} by day ${I.day}`, bad: d > 0 });
+  }
+  if (I.topCategory && spent > 0) cards.push({ e: ICON[I.topCategory.name] || '🏷️', t: 'Top category', v: I.topCategory.name, s: `${Math.round(I.topCategory.total / spent * 100)}% of spends · ${inr(I.topCategory.total)}` });
+  if (spent > 0) cards.push({ e: '☕', t: 'Per day', v: inr(spent / Math.max(I.day, 1)), s: `average across ${I.day} days` });
+  if (S.savings && S.savings.thisMonth > 0) cards.push({ e: '🐷', t: 'Saved this month', v: inr(S.savings.thisMonth), s: `${I.deposits} deposit${I.deposits === 1 ? '' : 's'} into the piggy` });
+  el.innerHTML = cards.map(c => `<button type="button" class="ins ${c.bad ? 'bad' : ''}" data-act="go" data-view="spends">
+    <span class="ie" aria-hidden="true">${c.e}</span><span class="it">${esc(c.t)}</span><span class="iv">${esc(c.v)}</span><span class="is">${esc(c.s)}</span></button>`).join('');
+}
+
+function countUp(el, to) {
+  const t0 = performance.now(), dur = 900;
+  const step = t => { const k = Math.min((t - t0) / dur, 1); el.textContent = inr(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+function confetti() {
+  if (REDUCE) return;
+  const box = document.createElement('div'); box.className = 'confetti';
+  const colors = ['#1d2bd8', '#f5b941', '#ff7aa8', '#5fd39a', '#7d87ff', '#c9cdfb'];
+  for (let i = 0; i < 70; i++) {
+    const s = document.createElement('i');
+    s.style.left = Math.random() * 100 + '%'; s.style.background = colors[i % colors.length];
+    s.style.animationDelay = Math.random() * 0.5 + 's';
+    s.style.setProperty('--dx', (Math.random() * 200 - 100) + 'px'); s.style.setProperty('--r', (Math.random() * 900 - 450) + 'deg');
+    box.appendChild(s);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3400);
+}
 
 // ---------------------------------------------------------------- spends (by month and category)
 const SP = { month: ym(), data: null, filter: null, loading: false };
@@ -524,7 +661,8 @@ document.addEventListener('click', async e => {
       const r = S.receivables.find(x => String(x.id) === t.dataset.id); if (!r) return;
       t.disabled = true;
       const res = await write('/api/entries', { method: 'POST', body: { kind: 'repaid', receivable_id: r.id, amount: r.amount - r.received, date: today() } });
-      if (res) toast(`${r.person} paid ${inr(r.amount - r.received)}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
+      if (res) confetti();
+      if (res) toast(`🎉 ${r.person} paid ${inr(r.amount - r.received)}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
       return;
     }
     case 'del': {

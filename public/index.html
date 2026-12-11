@@ -79,6 +79,16 @@
 
       <button type="button" class="card callout" id="stmt-card" data-act="go" data-view="more"></button>
 
+      <section class="ins-wrap" aria-labelledby="ins-t">
+        <div class="ins-h"><h2 id="ins-t">This month in numbers</h2><span class="mute small">swipe →</span></div>
+        <div class="insights" id="insights"></div>
+      </section>
+
+      <div class="duo">
+        <button type="button" class="card piggy-card" id="piggy-home" data-act="go" data-view="plan" data-scroll="savings" aria-label="Savings piggy bank"></button>
+        <button type="button" class="card journey" id="journey" data-act="go" data-view="plan" aria-label="Path to debt-free"></button>
+      </div>
+
       <div class="kpis">
         <button type="button" class="card kpi" data-act="go" data-view="people"><div class="lbl">To collect</div><div class="mid num" id="k-collect">—</div></button>
         <div class="card kpi"><div class="lbl">Your own share</div><div class="mid num" id="k-own">—</div></div>
@@ -162,6 +172,7 @@
 
       <div class="card" id="savings">
         <div class="card-h"><h2>Savings</h2><button type="button" class="link" data-act="add" data-kind="save">+ Add saving</button></div>
+        <div class="piggy-plan" id="piggy-plan"></div>
         <div class="lbl">Total saved</div>
         <div class="big num" id="sv-total">—</div>
         <div class="mute small" id="sv-month"></div>

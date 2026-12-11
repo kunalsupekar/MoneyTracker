@@ -98,3 +98,9 @@ select r.id, r.person, r.note, r.amount, r.created_on, r.entry_id,
        coalesce((select sum(e.amount) from entries e
                  where e.receivable_id = r.id and e.type = 'repayment'), 0) as received
 from receivables r;
+
+-- A goal per savings place (the name matches the saving's note, e.g. "Vacation atom"). Drives the piggy bank.
+create table if not exists savings_goals (
+  name   text primary key,
+  target numeric(12,2) not null check (target > 0)
+);

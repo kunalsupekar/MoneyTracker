@@ -11,10 +11,15 @@ export default handle(async (req) => {
   const [y, m] = month.split('-').map(Number);
   const start = `${month}-01`;
   const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const pm = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  const prevStart = `${pm}-01`;
+  const isCurrent = month === now.toISOString().slice(0, 7);
+  const day = isCurrent ? Number(now.toISOString().slice(8, 10)) : new Date(Date.UTC(y, m, 0)).getUTCDate();
 
   const sql = db();
   const [settings, fixed, trips, receivables, outstanding, byType, spendBy, extraThis, extraBefore,
-         savingsTotal, savingsMonth, savingsWhere, savingsEntries, activity, tripEntries] =
+         savingsTotal, savingsMonth, savingsWhere, savingsEntries, activity, tripEntries,
+         goals, favourite, biggest, counts, topCategory, prev] =
     await sql.transaction([
       sql`select card_name, card_limit::float8, statement_day, income::float8, monthly_pay::float8, use_collected
           from settings where id = 1`,
@@ -47,6 +52,23 @@ export default handle(async (req) => {
           from entries order by date desc, id desc limit 150`,
       sql`select id, trip_id, date::text, amount::float8, note, on_card from entries
           where type = 'trip_expense' order by date desc, id desc limit 60`,
+      sql`select name, target::float8 from savings_goals order by name`,
+      sql`select coalesce(nullif(merchant, ''), nullif(note, ''), 'Something') as name, max(category) as category,
+                 count(*)::int as n, sum(amount)::float8 as total
+          from entries where type in ('expense', 'trip_expense') and date >= ${start} and date < ${end}
+          group by 1 order by n desc, total desc limit 1`,
+      sql`select coalesce(nullif(note, ''), merchant, 'Spend') as name, amount::float8, date::text from entries
+          where type in ('expense', 'trip_expense') and date >= ${start} and date < ${end} order by amount desc, id limit 1`,
+      sql`select (count(distinct date) filter (where type <> 'saving'))::int as days,
+                 count(*) filter (where type = 'saving')::int as deposits
+          from entries where type in ('expense', 'trip_expense', 'saving') and date >= ${start} and date < ${end}`,
+      sql`select coalesce(category, 'Other') as name, sum(case when type = 'refund' then -amount else amount end)::float8 as total
+          from entries where type in ('expense', 'refund', 'trip_expense') and date >= ${start} and date < ${end}
+          group by 1 order by 2 desc limit 1`,
+      sql`select coalesce(sum(case when type = 'refund' then -amount else amount end)
+                   filter (where date < ${prevStart}::date + ${day}::int), 0)::float8 as to_date,
+                 coalesce(sum(case when type = 'refund' then -amount else amount end), 0)::float8 as full
+          from entries where type in ('expense', 'refund', 'trip_expense') and date >= ${prevStart} and date < ${start}`,
     ], { readOnly: true });
 
   if (!settings.length) throw new HttpError(500, 'Database is not seeded yet: run npm run db:seed');
@@ -65,6 +87,15 @@ export default handle(async (req) => {
     categories: CATEGORIES,
     activity,
     tripEntries,
+    goals,
+    insights: {
+      day, isCurrent,
+      favourite: favourite[0] || null,
+      biggest: biggest[0] || null,
+      topCategory: topCategory[0] || null,
+      spendDays: counts[0].days, deposits: counts[0].deposits,
+      prev: { toDate: prev[0].to_date, full: prev[0].full },
+    },
   });
 });
 

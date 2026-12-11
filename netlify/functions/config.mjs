@@ -2,6 +2,7 @@
 //   PUT    /api/settings   {income?, card_limit?, statement_day?, monthly_pay?, use_collected?, outstanding?}
 //          "outstanding" (from the Slice app) is stored as an adjustment entry for the difference.
 //   POST   /api/fixed      {name, amount}      PUT /api/fixed/:id {name?, amount?}    DELETE /api/fixed/:id
+//   PUT    /api/goals      {name, target}   (target null removes the goal)
 //   POST   /api/trips      {name, month?, budget?}   PUT /api/trips/:id {name?, budget?}   DELETE /api/trips/:id
 import { handle, json, readJson, route, db, money, text, id, todayIST, HttpError } from '../lib/http.mjs';
 
@@ -40,6 +41,16 @@ export default handle(async (req) => {
       select ${todayIST()}::date, 'adjustment', ${out}::numeric - c.amount, 'Set from Slice app', true
       from card_outstanding c where ${out}::numeric <> c.amount`);
     await sql.transaction(queries);
+    return json({ ok: true });
+  }
+
+  if (res === 'goals' && m === 'PUT') {
+    const name = text(b.name, 80);
+    if (!name) throw new HttpError(400, 'Which savings place?');
+    const target = opt(b, 'target', v => money(v));
+    if (target === null) await sql`delete from savings_goals where name = ${name}`;
+    else await sql`insert into savings_goals (name, target) values (${name}, ${target})
+                   on conflict (name) do update set target = excluded.target`;
     return json({ ok: true });
   }
 
@@ -93,5 +104,5 @@ export default handle(async (req) => {
 });
 
 export const config = {
-  path: ['/api/settings', '/api/fixed', '/api/fixed/:id', '/api/trips', '/api/trips/:id'],
+  path: ['/api/settings', '/api/goals', '/api/fixed', '/api/fixed/:id', '/api/trips', '/api/trips/:id'],
 };
