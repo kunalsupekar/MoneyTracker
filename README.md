@@ -70,7 +70,7 @@ So for Slice you never add spends or bill payments by hand: only bank/UPI spends
 1. **Create a dedicated Gmail account** that receives only Slice mail.
 2. **In your main Gmail, on a computer** (Gmail on the web; the phone app can't do this):
    - **Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address** → the dedicated address. Open the confirmation email in the dedicated account and click the link.
-   - In the search box type `"slice credit card"` → click the sliders icon → **Create filter** → tick **Forward it to** → the dedicated address → **Create filter**.
+   - In the search box type `{"slice credit card" "Team slice"}` (the braces mean OR; atom emails only say "Team slice") → click the sliders icon → **Create filter** → tick **Forward it to** → the dedicated address → **Create filter**.
 3. **In the dedicated account**, open [script.google.com](https://script.google.com) → **New project** → replace everything with `apps-script/Code.gs` → **Save**.
    - **Project Settings** (gear) → **Script properties** → add `API_URL` = `https://<your site>/api/ingest` and `INGEST_KEY` = the `INGEST_KEY` value from Netlify / `.env`.
 
@@ -78,7 +78,7 @@ So for Slice you never add spends or bill payments by hand: only bank/UPI spends
 
 A filter only forwards *new* mail. For December so far:
 
-1. In main Gmail on the web, search `"slice credit card" after:2026/11/30`.
+1. In main Gmail on the web, search `{"slice credit card" "Team slice"} after:2026/11/30`.
 2. Tick the select-all box. If Gmail offers "Select all conversations that match this search", click it.
 3. **⋮ (More) → Forward as attachment** → To: the dedicated address → **Send**. One email carries them all.
 4. In the script editor, choose **testParse** → **Run**. Allow access the first time. Each transaction is listed with amount, merchant and date in the Execution log.
