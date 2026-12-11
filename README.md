@@ -49,22 +49,38 @@ The login cookie is `Secure` and `HttpOnly`, so the site must be served over HTT
 
 Open the site in **Safari**, tap **Share → Add to Home Screen**. It opens full screen like an app, with the ₹ icon. Sign in once and you stay signed in for 90 days. Let iCloud Keychain save the password.
 
-## 6. Daily import of Slice transactions (free, automatic)
+## 6. Import Slice transactions automatically (free)
 
 ```
-Main Gmail --(filter: from Slice -> forward)--> dedicated Gmail --(Apps Script, every 5 min)--> /api/ingest --> Neon
+Main Gmail --(filter forwards Slice alerts)--> dedicated Gmail --(Apps Script, every 5 min)--> /api/ingest --> Neon
 ```
 
-1. **Create a new Gmail account** just for this, e.g. `kunal.slice.alerts@gmail.com`. Nothing ever gets access to your main inbox.
-2. **Forward Slice emails from your main Gmail.** On a computer, open Gmail on the web (the phone app can't do this):
-   - **Settings → Forwarding and POP/IMAP → Add a forwarding address** → the new account. Confirm the code that arrives there.
-   - **Search** `from:(<Slice's sender address>)` → **Create filter → Forward it to** the new account. Tick "Also apply to matching conversations" to forward the last few too.
-3. **Install the script.** Sign in to [script.google.com](https://script.google.com) **as the new account**, create a project, and paste `apps-script/Code.gs` into it.
-   - Under **Project Settings → Script properties**, add `API_URL` = `https://money.yourdomain.com/api/ingest` and `INGEST_KEY` (the same value as in Netlify).
-   - Run **testParse**. The log shows how each Slice email was read. Check the amounts and merchants.
-   - Set `DRY_RUN = false`, then run **installTrigger** once.
+Each Slice alert ("₹80 spent on your slice credit card ... To <merchant> ... RRN <number>") becomes a card spend in the app, dated from the email, with a category guessed from the merchant. The **RRN** is the duplicate check, so a transaction is added once however many times its email arrives. Bank/UPI spends from your bank account you still add with **+ → Spend → Bank / UPI**.
 
-From then on, card spends appear in the app within about 5 minutes, tagged `email`, with a category guessed from the merchant. Each email is imported only once, even if it arrives twice. **Bank/UPI spends you add yourself:** tap **+ → Spend → Bank / UPI**.
+### A. One-time setup
+
+1. **Create a dedicated Gmail account** that receives only Slice mail.
+2. **In your main Gmail, on a computer** (Gmail on the web; the phone app can't do this):
+   - **Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address** → the dedicated address. Open the confirmation email in the dedicated account and click the link.
+   - In the search box type `"slice credit card"` → click the sliders icon → **Create filter** → tick **Forward it to** → the dedicated address → **Create filter**.
+3. **In the dedicated account**, open [script.google.com](https://script.google.com) → **New project** → replace everything with `apps-script/Code.gs` → **Save**.
+   - **Project Settings** (gear) → **Script properties** → add `API_URL` = `https://<your site>/api/ingest` and `INGEST_KEY` = the `INGEST_KEY` value from Netlify / `.env`.
+
+### B. Back-fill this month (emails that arrived before the filter)
+
+A filter only forwards *new* mail. For December so far:
+
+1. In main Gmail on the web, search `"slice credit card" after:2026/11/30`.
+2. Tick the select-all box. If Gmail offers "Select all conversations that match this search", click it.
+3. **⋮ (More) → Forward as attachment** → To: the dedicated address → **Send**. One email carries them all.
+4. In the script editor, choose **testParse** → **Run**. Allow access the first time. Each transaction is listed with amount, merchant and date in the Execution log.
+5. Change `DRY_RUN = true` to `false` → **Save** → choose **run** → **Run**. The log says `Server: {"inserted":N,"duplicates":0}`. Open the app: they're under **Spends**, tagged `email`.
+
+### C. From now on
+
+In the script editor, choose **installTrigger** → **Run** once. Every 5 minutes the script picks up newly forwarded alerts and sends them to the app. Nothing more to do.
+
+If an alert ever shows up in the log as `NOT READ` (for example, a refund or a bill-payment email whose wording isn't known yet), it stays unlabelled and is retried. Send a masked copy of that email so the parser can learn its wording.
 
 ## How it works on the phone
 
