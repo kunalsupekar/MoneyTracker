@@ -252,8 +252,26 @@ dialog.sheet[open]{animation:up .25s cubic-bezier(.2,.8,.2,1)}
 .cat.on .bw{background:var(--card)}
 .cat .b{display:block;height:100%;border-radius:3px;background:var(--blue)}
 .cat .cv{display:grid;justify-items:end;line-height:1.25}
-.rows li.sp{grid-template-columns:minmax(0,1fr) auto auto}
 .cat-sel{max-width:112px;min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:13px;color:var(--mute);-webkit-appearance:none;appearance:none;text-align:center}
+.rows li.sp{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.sp-r{display:grid;justify-items:end;gap:6px}
+.sp-r .amt .sub{display:inline;font:400 12px var(--sans);color:var(--mute)}
+.sp-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.sub.owed{color:var(--blue)}
+.chip.mini{min-height:32px;padding:4px 10px;font-size:13px;color:var(--mute);background:var(--panel)}
+.person .top{align-items:center}
+.person .top .owed{margin-left:auto}
+.forwho .fw-what{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--panel)}
+.forwho .fw-what .t{font-weight:600}
+.forwho .fw-what .sub{font-size:14px;color:var(--mute);margin-top:2px}
+#fw-hint .bad,.split .bad{color:var(--red)}
+#f-allthem{margin-top:4px;font-size:14px}
+.icon-btn:active{background:var(--panel)}
+.icon-btn.busy svg{animation:spin .8s linear infinite}
+.icon-btn svg{display:block;transform-origin:center}
+.ptr{position:fixed;z-index:30;top:calc(env(safe-area-inset-top) + 8px);left:50%;width:40px;height:40px;margin-left:-20px;display:grid;place-items:center;border-radius:20px;background:var(--card);box-shadow:var(--shadow);color:var(--mute);pointer-events:none}
+.ptr svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ptr.ready{color:var(--blue)}
 
 @media (min-width:900px){
   #v-spends>.month-nav,#v-spends>.sp-list-card,#v-plan>#savings{grid-column:1/-1}

@@ -38,6 +38,7 @@
 
 <!-- ============ App ============ -->
 <div id="app" hidden>
+  <div class="ptr" id="ptr" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></div>
   <header class="hdr">
     <div>
       <div class="hdr-t" id="hdr-title">Overview</div>
@@ -241,7 +242,7 @@
       </div>
       <div class="chips kinds" id="kinds" role="radiogroup" aria-label="Kind of entry"></div>
 
-      <label class="amount-in"><span aria-hidden="true">₹</span>
+      <label class="amount-in" data-field="amount"><span aria-hidden="true">₹</span>
         <input id="f-amt" type="text" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount">
       </label>
 
@@ -277,10 +278,26 @@
             <input id="f-share" type="text" inputmode="decimal" autocomplete="off">
           </label>
           <p class="small mute" id="split-hint"></p>
+          <button type="button" class="link" id="f-allthem">It was all for them (I had no share)</button>
         </div>
       </div>
 
-      <label class="field">Date<input id="f-date" type="date"></label>
+      <div data-field="forwho" class="forwho">
+        <div class="fw-what" id="fw-what"></div>
+        <label class="field">Who was it for (names, separated by commas)
+          <input id="fw-people" type="text" list="people" autocomplete="off" autocapitalize="words" placeholder="Suhas">
+        </label>
+        <div class="seg2" role="radiogroup" aria-label="How much was theirs">
+          <button type="button" role="radio" data-fw="all" aria-checked="true">All of it was theirs</button>
+          <button type="button" role="radio" data-fw="shared" aria-checked="false">Split, I had a share</button>
+        </div>
+        <label class="field">Each of them owes (₹)
+          <input id="fw-share" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+        <p class="small mute" id="fw-hint"></p>
+      </div>
+
+      <label class="field" data-field="date">Date<input id="f-date" type="date"></label>
       <button class="btn pri block" type="submit" id="f-go">Save</button>
       <div class="msg bad" id="f-msg" role="alert"></div>
     </form>

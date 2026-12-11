@@ -1,5 +1,6 @@
 // POST   /api/entries      {kind, amount, date?, note?, ...}  -> {id}
 // PATCH  /api/entries/:id  {category}                          -> {ok}   (re-categorise a spend)
+// POST   /api/entries/:id/split {people[], share}              -> part of a spend was for friends
 // DELETE /api/entries/:id                                       -> {ok}
 //
 // kind (what the phone's add sheet sends) -> entry type (CLAUDE.md accounting rules)
@@ -18,12 +19,30 @@ import { guessCategory, knownCategory } from '../lib/categories.mjs';
 
 export default handle(async (req) => {
   const sql = db();
-  const [, rawId] = route(req);
+  const [, rawId, sub] = route(req);
 
   if (req.method === 'DELETE') {
     const rows = await sql`delete from entries where id = ${id(rawId)} returning id`;
     if (!rows.length) throw new HttpError(404, 'Entry not found');
     return json({ ok: true });
+  }
+  // POST /api/entries/:id/split {people[], share} -> part (or all) of an existing spend was for friends:
+  // each person now owes you `share`, and your own spending drops by that much. The card is unchanged.
+  if (req.method === 'POST' && rawId && sub === 'split') {
+    const b = await readJson(req);
+    const people = [...new Set((Array.isArray(b.people) ? b.people : []).map(p => text(p, 60)).filter(Boolean))].slice(0, 10);
+    if (!people.length) throw new HttpError(400, 'Who was it for?');
+    const share = money(b.share);
+    const rows = await sql`
+      insert into receivables (person, note, amount, created_on, entry_id)
+      select p, coalesce(nullif(e.note, ''), nullif(e.merchant, ''), 'Spend'), ${share}::numeric, e.date, e.id
+      from entries e, unnest(${people}::text[]) as p
+      where e.id = ${id(rawId)} and e.type in ('expense', 'trip_expense')
+        and ${share}::numeric * ${people.length}::int
+            <= e.amount - coalesce((select sum(r.amount) from receivables r where r.entry_id = e.id), 0)
+      returning id`;
+    if (!rows.length) throw new HttpError(400, 'Their shares add up to more than what is left of this spend');
+    return json({ ids: rows.map(r => r.id) }, 201);
   }
   if (req.method === 'PATCH' && rawId) {
     const b = await readJson(req);
@@ -122,4 +141,4 @@ export default handle(async (req) => {
   return json({ id: rows[0].id }, 201);
 });
 
-export const config = { path: ['/api/entries', '/api/entries/:id'] };
+export const config = { path: ['/api/entries', '/api/entries/:id', '/api/entries/:id/split'] };

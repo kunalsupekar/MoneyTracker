@@ -31,8 +31,18 @@ async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-function setStatus(t, bad = false) { $('status').textContent = t; $('status').classList.toggle('bad', bad); }
+let statusBad = false;
+function setStatus(t, bad = false) { statusBad = bad; $('status').textContent = t; $('status').classList.toggle('bad', bad); }
+/** "Updated just now / 4 min ago / 10:42 am": kept fresh so you can always see how old the numbers are. */
+function tickStatus() {
+  if (!lastLoad || statusBad) return;
+  const min = Math.floor((Date.now() - lastLoad) / 60000);
+  setStatus('Updated ' + (min < 1 ? 'just now' : min < 60 ? min + ' min ago'
+    : new Date(lastLoad).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })));
+}
+setInterval(tickStatus, 30000);
 
+/** Fetch the latest numbers. Resolves true if it worked. */
 function load() {
   if (loading) return loading;
   $('refresh').classList.add('spin');
@@ -43,14 +53,31 @@ function load() {
       try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch {}
       showApp(); render();
       if (view === 'spends') loadSpends(); else SP.data = null; // spends reload when next opened
-      setStatus('Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
+      statusBad = false; tickStatus();
+      return true;
     } catch (e) {
-      if (e instanceof SignedOut) return;
+      if (e instanceof SignedOut) return false;
       showApp();
       setStatus(navigator.onLine ? 'Could not refresh: ' + e.message : 'Offline · showing your last saved numbers', true);
+      return false;
     } finally { loading = null; $('refresh').classList.remove('spin'); }
   })();
   return loading;
+}
+
+/** The refresh button / pull down: spins long enough to see, then says what changed. */
+async function refreshNow() {
+  const btn = $('refresh');
+  if (btn.classList.contains('busy')) return;
+  const maxId = () => Math.max(0, ...((S && S.activity) || []).map(e => +e.id || 0));
+  const before = maxId(), t0 = Date.now();
+  btn.classList.add('busy'); btn.disabled = true; setStatus('Refreshing…');
+  const ok = await load();
+  await new Promise(r => setTimeout(r, Math.max(0, 700 - (Date.now() - t0))));
+  btn.classList.remove('busy'); btn.disabled = false;
+  if (!ok) return toast('Could not refresh. Check your connection.');
+  const fresh = before ? S.activity.filter(e => +e.id > before).length : 0;
+  toast(fresh ? `✓ ${fresh} new ${fresh === 1 ? 'entry' : 'entries'}` : '✓ Up to date');
 }
 
 /** Run a write, then reload. Returns the API result, or null if it failed (error shown in the toast). */
@@ -178,12 +205,12 @@ function renderHome(D) {
   $('k-zero').textContent = !out ? 'Already' : D.plan.pay ? (D.plan.done ? D.plan.when : '3+ years') : 'Set a plan';
   $('k-fixed').textContent = inr(D.fixed);
   const sp = S.month.spend || { card: 0, bank: 0 };
-  $('k-spent').textContent = inr(Math.max(sp.card + sp.bank, 0) + (S.month.byType.trip_expense || 0));
+  $('k-spent').textContent = inr(Math.max(sp.card + sp.bank, 0) + (sp.trip ?? S.month.byType.trip_expense ?? 0));
   $('k-saved').textContent = inr(S.savings ? S.savings.total : 0);
 
   // this month
   const bt = S.month.byType, sal = +s.income || 0, extra = bt.extra_income || 0;
-  const trip = bt.trip_expense || 0, spends = Math.max(sp.card + sp.bank, 0);
+  const trip = sp.trip ?? bt.trip_expense ?? 0, spends = Math.max(sp.card + sp.bank, 0);
   const saved = Math.max(S.savings ? S.savings.thisMonth : 0, 0);
   const leftFixed = sal + extra - D.fixed, freeM = leftFixed - trip - spends - saved;
   const mx = Math.max(sal + extra, D.fixed + trip + spends + saved, 1), w = v => Math.abs(v) / mx * 100;
@@ -206,7 +233,7 @@ function renderPeople(D) {
   $('p-total').textContent = inr(D.collect);
   $('p-sub').textContent = open.length ? `${open.length} ${open.length === 1 ? 'person' : 'amounts'} open` + (D.s.use_collected ? ' · goes to the card when collected' : '') : 'Nobody owes you anything right now.';
   $('recv').innerHTML = open.map(r => `<li class="person">
-      <div class="top"><div class="who">${esc(r.person)}</div><div class="owed num">${inr(r.owed)}</div></div>
+      <div class="top"><div class="who">${esc(r.person)}</div><div class="owed num">${inr(r.owed)}</div><button type="button" class="x" data-act="recv-del" data-id="${r.id}" aria-label="Remove what ${esc(r.person)} owes">✕</button></div>
       <div class="sub">${esc(r.note || 'No note')} · since ${shortDate(r.created_on)}${r.received ? ` · got ${inr(r.received)} of ${inr(r.amount)}` : ''}</div>
       ${r.received ? `<div class="prog"><i style="width:${(r.received / r.amount * 100).toFixed(1)}%"></i></div>` : ''}
       <div class="acts"><button type="button" class="btn sm" data-act="part" data-id="${r.id}">Got part</button>
@@ -416,7 +443,7 @@ function renderJourney(D) {
 function renderInsights(D) {
   const I = S.insights, el = $('insights');
   if (!I) { el.innerHTML = ''; return; }
-  const sp = S.month.spend || { card: 0, bank: 0 }, trip = S.month.byType.trip_expense || 0;
+  const sp = S.month.spend || { card: 0, bank: 0 }, trip = S.month.spend ? (S.month.spend.trip ?? S.month.byType.trip_expense ?? 0) : 0;
   const spent = Math.max(sp.card + sp.bank, 0) + trip, cards = [];
   if (I.favourite && I.favourite.n > 1) cards.push({ e: ICON[I.favourite.category] && I.favourite.category !== 'Other' ? ICON[I.favourite.category] : '⭐', t: 'Favourite spot', v: I.favourite.name, s: `${I.favourite.n} visits · ${inr(I.favourite.total)}` });
   if (I.biggest) cards.push({ e: '💥', t: 'Biggest spend', v: inr(I.biggest.amount), s: `${I.biggest.name} · ${shortDate(I.biggest.date)}` });
@@ -472,7 +499,7 @@ function renderSpends() {
   $('sp-next').disabled = SP.month >= ym();
   const d = SP.data && SP.data.month === SP.month ? SP.data : null;
   if (!d) { $('sp-list').innerHTML = empty('Loading…'); return; }
-  const signed = x => (x.type === 'refund' ? -x.amount : x.amount);
+  const signed = x => (x.type === 'refund' ? -x.amount : (x.own ?? x.amount));   // your share: friends' part is money owed to you
   const card = sum(d.items.filter(x => x.type !== 'trip_expense' && x.on_card), signed);
   const bank = sum(d.items.filter(x => x.type !== 'trip_expense' && !x.on_card), signed);
   const trip = sum(d.items.filter(x => x.type === 'trip_expense'), signed);
@@ -504,10 +531,15 @@ function renderSpends() {
   $('sp-clear').hidden = !SP.filter;
   const cats_ = (S && S.categories) || Object.keys(ICON);
   $('sp-list').innerHTML = list.length ? list.map(x => {
+    const shared = x.owed_by && x.own < x.amount;
     const sub = [shortDate(x.date), x.type === 'trip_expense' ? (x.trip || 'Trip') : '', x.on_card ? 'card' : 'bank/UPI', x.type === 'refund' ? 'refund' : ''].filter(Boolean).join(' · ');
-    return `<li class="sp"><div><div class="t">${esc(x.note || x.merchant || 'Spend')}</div><div class="sub">${esc(sub)}${x.source === 'email' ? ' <span class="badge">email</span>' : ''}</div></div>
-      <div class="amt ${x.type === 'refund' ? 'down' : ''}">${x.type === 'refund' ? '+' : ''}${inr(x.amount)}</div>
-      <select class="cat-sel" data-cat-id="${x.id}" aria-label="Category for ${esc(x.note || 'spend')}">${cats_.map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></li>`;
+    const canSplit = x.type !== 'refund' && x.own > 0;
+    return `<li class="sp"><div><div class="t">${esc(x.note || x.merchant || 'Spend')}</div>
+        <div class="sub">${esc(sub)}${x.source === 'email' ? ' <span class="badge">email</span>' : ''}</div>
+        ${shared ? `<div class="sub owed">👥 Paid ${inr(x.amount)} · ${esc(x.owed_by)} owe${x.owed_by.includes(',') ? '' : 's'} you ${inr(x.amount - x.own)}</div>` : ''}</div>
+      <div class="sp-r"><div class="amt ${x.type === 'refund' ? 'down' : ''}">${x.type === 'refund' ? '+' : ''}${inr(x.type === 'refund' ? x.amount : x.own)}${shared ? '<span class="sub"> yours</span>' : ''}</div>
+        <div class="sp-acts">${canSplit ? `<button type="button" class="chip mini" data-act="split" data-id="${x.id}" aria-label="Part of this was for someone">👥 For someone</button>` : ''}
+        <select class="cat-sel" data-cat-id="${x.id}" aria-label="Category for ${esc(x.note || 'spend')}">${cats_.map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div></li>`;
   }).join('') : empty('Nothing here.');
 }
 $('sp-prev').addEventListener('click', () => spendMonth(-1));
@@ -515,6 +547,11 @@ $('sp-next').addEventListener('click', () => spendMonth(1));
 $('sp-clear').addEventListener('click', () => { SP.filter = null; renderSpends(); });
 $('sp-hist').addEventListener('click', e => { const b = e.target.closest('[data-month]'); if (b && b.dataset.month !== SP.month) { SP.month = b.dataset.month; SP.filter = null; renderSpends(); loadSpends(); } });
 $('sp-cats').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (!b) return; SP.filter = SP.filter === b.dataset.filter ? null : b.dataset.filter; renderSpends(); $('sp-list-t').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+$('sp-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-act="split"]'); if (!b) return;
+  e.stopPropagation();
+  const x = SP.data && SP.data.items.find(i => String(i.id) === b.dataset.id); if (x) openSplit(x);
+});
 $('sp-list').addEventListener('change', async e => {
   const s = e.target.closest('[data-cat-id]'); if (!s) return;
   const it = SP.data && SP.data.items.find(x => String(x.id) === s.dataset.catId);
@@ -557,16 +594,52 @@ document.addEventListener('click', e => {
   const c = e.target.closest('#f-cats [data-cat]'); if (c) setCat(c.dataset.cat);
 });
 
+// Hidden kind, opened from a spend's "👥 For someone" button: part or all of an existing spend was for friends.
+const SPLIT_KIND = { label: 'Spent for someone', show: ['forwho'] };
+let fwEntry = null, fwMode = 'all', fwTouched = false;
+
 function setKind(k) {
-  kind = k; const K = KINDS[k];
+  kind = k; const K = KINDS[k] || SPLIT_KIND;
+  const show = k === 'split' ? K.show : [...K.show, 'amount', 'date'];
+  $('kinds').hidden = k === 'split';
   for (const c of $('kinds').children) c.setAttribute('aria-checked', c.dataset.kind === k);
-  for (const el of $('f').querySelectorAll('[data-field]')) el.hidden = !K.show.includes(el.dataset.field);
+  for (const el of $('f').querySelectorAll('[data-field]')) el.hidden = !show.includes(el.dataset.field);
   $('sheet-t').textContent = K.label;
   if (K.note) { $('f-note-l').textContent = K.note; $('f-note').placeholder = 'e.g. ' + K.ph; }
   $('f-msg').textContent = '';
   if (k === 'repaid') fillPick();
   if (k === 'trip') fillTrips();
-  $('kinds').querySelector(`[data-kind="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  if (k !== 'split') $('kinds').querySelector(`[data-kind="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+
+const fwNames = () => [...new Set($('fw-people').value.split(',').map(s => s.trim()).filter(Boolean))];
+const floor2 = v => Math.floor(v * 100 + 1e-6) / 100;
+function setFw(m) {
+  fwMode = m; fwTouched = false;
+  for (const b of document.querySelectorAll('[data-fw]')) b.setAttribute('aria-checked', b.dataset.fw === m);
+  fwCalc();
+}
+function fwCalc() {
+  const x = fwEntry; if (!x) return;
+  const n = fwNames().length;
+  if (!fwTouched) $('fw-share').value = n ? floor2(fwMode === 'all' ? x.own / n : Math.min(x.amount / (n + 1), x.own / n)) : '';
+  const sh = num($('fw-share').value), owed = sh * n;
+  $('fw-hint').innerHTML = !n || !sh ? 'Type their names. They show up under People until they pay you back.'
+    : owed > x.own + 0.005 ? `<span class="bad">That is more than your share of ${inr(x.own)}.</span>`
+    : `${n === 1 ? esc(fwNames()[0]) + ' owes' : n + ' people owe'} you ${inr(owed)} · your own spend becomes ${inr(x.own - owed)}.<br>`
+      + `${x.on_card ? `The card still shows the full ${inr(x.amount)}: you did pay it.` : 'Your bank already paid it.'} When they pay you back, tap <b>Paid</b> in People: it is not counted as income.`;
+}
+$('fw-people').addEventListener('input', fwCalc);
+$('fw-share').addEventListener('input', () => { fwTouched = $('fw-share').value !== ''; fwCalc(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-fw]'); if (b) setFw(b.dataset.fw); });
+
+function openSplit(x) {
+  openSheet('split');
+  fwEntry = x; $('fw-people').value = '';
+  $('fw-what').innerHTML = `<div class="t">${esc(x.note || x.merchant || 'Spend')}</div>
+    <div class="sub">${shortDate(x.date)} · ${x.on_card ? 'Slice card' : 'bank/UPI'} · paid ${inr(x.amount)}${x.own < x.amount ? ` · ${esc(x.owed_by)} already owe ${inr(x.amount - x.own)}` : ''}</div>`;
+  setFw('all');
+  setTimeout(() => $('fw-people').focus(), 50);
 }
 
 function openOwed() { return S ? S.receivables.filter(r => r.amount - r.received > 0) : []; }
@@ -590,12 +663,12 @@ function openSheet(k = 'spend', preset = {}) {
   shareTouched = false; $('split-box').hidden = true; $('f-card').checked = true;
   $('f-date').value = today(); $('f-date').max = today();
   setPaid(preset.paid || 'bank'); cat = ''; fillCats(); // Slice spends arrive by email, so manual spends are usually bank/UPI
-  setKind(k);
+  fwEntry = null; setKind(k);
   if (preset.rid) { $('f-amt').value = ''; fillPick(preset.rid); }
   if (preset.trip) fillTrips(preset.trip);
   document.body.classList.add('locked');
   $('sheet').showModal();
-  $('f-amt').focus();
+  if (k !== 'split') $('f-amt').focus();
 }
 function closeSheet() { $('sheet').close(); }
 $('sheet').addEventListener('close', () => document.body.classList.remove('locked'));
@@ -614,11 +687,38 @@ $('f-split').addEventListener('change', () => { $('split-box').hidden = !$('f-sp
 $('f-amt').addEventListener('input', autoShare);
 $('f-people').addEventListener('input', autoShare);
 $('f-share').addEventListener('input', () => { shareTouched = $('f-share').value !== ''; autoShare(); });
+$('f-allthem').addEventListener('click', () => {
+  const a = num($('f-amt').value), n = splitNames().length;
+  if (!a || !n) { $('split-hint').textContent = 'Enter the amount and their names first.'; return; }
+  $('f-share').value = floor2(a / n); shareTouched = true; autoShare();
+});
+
+async function submitSplit(msg) {
+  const x = fwEntry, people = fwNames(), share = num($('fw-share').value);
+  if (!x) return;
+  if (!people.length) { msg('Who was it for?'); $('fw-people').focus(); return; }
+  if (share <= 0) { msg('How much does each of them owe?'); $('fw-share').focus(); return; }
+  if (share * people.length > x.own + 0.005) { msg(`Their shares add up to more than your ${inr(x.own)}.`); return; }
+  for (const b of [$('f-go'), $('f-go-top')]) b.disabled = true;
+  msg('');
+  try {
+    const res = await api(`/api/entries/${x.id}/split`, { method: 'POST', body: { people, share } });
+    closeSheet();
+    await load();
+    toast(`👥 ${people.join(', ')} owe${people.length === 1 ? 's' : ''} you ${inr(share * people.length)}`, async () => {
+      for (const rid of res.ids) await api('/api/receivables/' + rid, { method: 'DELETE' }).catch(() => {});
+      await load(); toast('Undone');
+    });
+  } catch (err) {
+    if (!(err instanceof SignedOut)) msg(err.message);
+  } finally { for (const b of [$('f-go'), $('f-go-top')]) b.disabled = false; }
+}
 
 $('f').addEventListener('submit', async e => {
   e.preventDefault();
-  const amount = num($('f-amt').value);
   const msg = t => { $('f-msg').textContent = t; };
+  if (kind === 'split') return submitSplit(msg);
+  const amount = num($('f-amt').value);
   if (amount <= 0) { msg('Enter an amount.'); $('f-amt').focus(); return; }
   const body = { kind, amount, date: $('f-date').value || today(), note: $('f-note').value.trim() };
   if (kind === 'spend') body.paid_from = paidFrom;
@@ -672,11 +772,37 @@ document.addEventListener('click', async e => {
       return write('/api/entries/' + t.dataset.id, { method: 'DELETE' }, 'Deleted');
     }
     case 'fixed-del': return write('/api/fixed/' + t.dataset.id, { method: 'DELETE' }, 'Removed');
+    case 'recv-del': {
+      const r = S.receivables.find(x => String(x.id) === t.dataset.id); if (!r) return;
+      if (!confirm(`Remove ${r.person} owing you ${inr(r.amount - r.received)}${r.note ? ' (' + r.note + ')' : ''}?${r.entry_id ? '\n\nThe spend it came from counts fully as yours again.' : ''}`)) return;
+      return write('/api/receivables/' + r.id, { method: 'DELETE' }, 'Removed');
+    }
   }
   if (t.dataset.pay) { $('p-pay').value = t.dataset.pay; return write('/api/settings', { method: 'PUT', body: { monthly_pay: +t.dataset.pay } }); }
 });
 
-$('refresh').addEventListener('click', () => load());
+$('refresh').addEventListener('click', refreshNow);
+
+// Pull down to refresh. Only in the Home Screen app: Safari in the browser already has its own.
+if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+  const ind = $('ptr'), NEED = 70;
+  let y0 = null, pulled = 0;
+  addEventListener('touchstart', e => {
+    y0 = scrollY <= 0 && !$('sheet').open && e.touches.length === 1 ? e.touches[0].clientY : null; pulled = 0;
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    pulled = Math.max(0, e.touches[0].clientY - y0);
+    ind.hidden = pulled < 12;
+    ind.style.transform = `translateY(${Math.min(pulled, NEED + 20) * 0.8}px) rotate(${pulled * 3}deg)`;
+    ind.classList.toggle('ready', pulled >= NEED);
+  }, { passive: true });
+  addEventListener('touchend', () => {
+    if (y0 == null) return;
+    y0 = null; ind.hidden = true; ind.style.transform = '';
+    if (pulled >= NEED) refreshNow();
+  }, { passive: true });
+}
 $('fixed-add').addEventListener('click', async () => {
   const res = await write('/api/fixed', { method: 'POST', body: { name: 'New cost', amount: 0 } });
   if (res) setTimeout(() => { const i = document.querySelector(`[data-fixed-name="${res.id}"]`); i && (i.focus(), i.select()); }, 50);

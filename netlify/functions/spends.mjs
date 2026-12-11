@@ -1,4 +1,5 @@
-// GET /api/spends?month=YYYY-MM -> every spend in that month (card + bank, trips, refunds)
+// GET /api/spends?month=YYYY-MM -> every spend in that month (card + bank, trips, refunds), with "own" = your share
+// (the amount minus what friends owe you for it)
 // and the monthly totals for the 6 months ending there. Categories are summed in the browser.
 import { handle, json, db, HttpError } from '../lib/http.mjs';
 
@@ -12,16 +13,15 @@ export default handle(async (req) => {
 
   const sql = db();
   const [items, history] = await sql.transaction([
-    sql`select e.id, e.date::text, e.type, e.amount::float8, e.note, e.merchant, coalesce(e.category, 'Other') as category,
+    sql`select e.id, e.date::text, e.type, e.amount::float8, e.own::float8, e.owed_by, e.note, e.merchant, coalesce(e.category, 'Other') as category,
                e.on_card, e.source, e.trip_id, t.name as trip
-        from entries e left join trips t on t.id = e.trip_id
-        where e.type in ('expense', 'refund', 'trip_expense') and e.date >= ${start} and e.date < ${end}
+        from spend_lines e left join trips t on t.id = e.trip_id
+        where e.date >= ${start} and e.date < ${end}
         order by e.date desc, e.id desc`,
     sql`select to_char(date_trunc('month', date), 'YYYY-MM') as month,
-               sum(case when type = 'refund' then -amount else amount end)::float8 as total
-        from entries
-        where type in ('expense', 'refund', 'trip_expense')
-          and date >= (${start}::date - interval '5 months') and date < ${end}
+               sum(case when type = 'refund' then -own else own end)::float8 as total
+        from spend_lines
+        where date >= (${start}::date - interval '5 months') and date < ${end}
         group by 1 order by 1`,
   ], { readOnly: true });
 

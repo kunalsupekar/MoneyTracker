@@ -104,3 +104,12 @@ create table if not exists savings_goals (
   name   text primary key,
   target numeric(12,2) not null check (target > 0)
 );
+
+-- Spending as YOUR share: a spend minus what people owe you for it (receivables created from that entry).
+-- The card still carries the full amount (card_outstanding uses entries); this only changes "how much did I spend".
+create or replace view spend_lines as
+select e.id, e.date, e.type, e.amount, e.note, e.merchant, e.category, e.on_card, e.source, e.trip_id,
+       e.amount - coalesce((select sum(r.amount) from receivables r where r.entry_id = e.id), 0) as own,
+       (select string_agg(r.person, ', ' order by r.id) from receivables r where r.entry_id = e.id) as owed_by
+from entries e
+where e.type in ('expense', 'refund', 'trip_expense');

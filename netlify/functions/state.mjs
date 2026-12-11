@@ -34,8 +34,8 @@ export default handle(async (req) => {
       sql`select amount::float8 from card_outstanding`,
       sql`select type, sum(amount)::float8 as total from entries
           where date >= ${start} and date < ${end} group by type`,
-      sql`select on_card, sum(case when type = 'refund' then -amount else amount end)::float8 as total from entries
-          where type in ('expense', 'refund') and date >= ${start} and date < ${end} group by on_card`,
+      sql`select type, on_card, sum(case when type = 'refund' then -own else own end)::float8 as total from spend_lines
+          where date >= ${start} and date < ${end} group by type, on_card`,
       sql`select id, date::text, amount::float8, note from entries
           where type = 'extra_income' and date >= ${start} and date < ${end} order by date desc, id desc`,
       sql`select coalesce(sum(amount), 0)::float8 as total from entries where type = 'extra_income' and date < ${start}`,
@@ -54,26 +54,26 @@ export default handle(async (req) => {
           where type = 'trip_expense' order by date desc, id desc limit 60`,
       sql`select name, target::float8 from savings_goals order by name`,
       sql`select coalesce(nullif(merchant, ''), nullif(note, ''), 'Something') as name, max(category) as category,
-                 count(*)::int as n, sum(amount)::float8 as total
-          from entries where type in ('expense', 'trip_expense') and date >= ${start} and date < ${end}
+                 count(*)::int as n, sum(own)::float8 as total
+          from spend_lines where type in ('expense', 'trip_expense') and own > 0 and date >= ${start} and date < ${end}
           group by 1 order by n desc, total desc limit 1`,
-      sql`select coalesce(nullif(note, ''), merchant, 'Spend') as name, amount::float8, date::text from entries
-          where type in ('expense', 'trip_expense') and date >= ${start} and date < ${end} order by amount desc, id limit 1`,
+      sql`select coalesce(nullif(note, ''), merchant, 'Spend') as name, own::float8 as amount, date::text from spend_lines
+          where type in ('expense', 'trip_expense') and date >= ${start} and date < ${end} order by own desc, id limit 1`,
       sql`select (count(distinct date) filter (where type <> 'saving'))::int as days,
                  count(*) filter (where type = 'saving')::int as deposits
           from entries where type in ('expense', 'trip_expense', 'saving') and date >= ${start} and date < ${end}`,
-      sql`select coalesce(category, 'Other') as name, sum(case when type = 'refund' then -amount else amount end)::float8 as total
-          from entries where type in ('expense', 'refund', 'trip_expense') and date >= ${start} and date < ${end}
+      sql`select coalesce(category, 'Other') as name, sum(case when type = 'refund' then -own else own end)::float8 as total
+          from spend_lines where date >= ${start} and date < ${end}
           group by 1 order by 2 desc limit 1`,
-      sql`select coalesce(sum(case when type = 'refund' then -amount else amount end)
+      sql`select coalesce(sum(case when type = 'refund' then -own else own end)
                    filter (where date < ${prevStart}::date + ${day}::int), 0)::float8 as to_date,
-                 coalesce(sum(case when type = 'refund' then -amount else amount end), 0)::float8 as full
-          from entries where type in ('expense', 'refund', 'trip_expense') and date >= ${prevStart} and date < ${start}`,
+                 coalesce(sum(case when type = 'refund' then -own else own end), 0)::float8 as full
+          from spend_lines where date >= ${prevStart} and date < ${start}`,
     ], { readOnly: true });
 
   if (!settings.length) throw new HttpError(500, 'Database is not seeded yet: run npm run db:seed');
-  const spend = { card: 0, bank: 0 };
-  for (const r of spendBy) spend[r.on_card ? 'card' : 'bank'] = r.total;
+  const spend = { card: 0, bank: 0, trip: 0 };   // your own share (what friends owe you is left out)
+  for (const r of spendBy) spend[r.type === 'trip_expense' ? 'trip' : r.on_card ? 'card' : 'bank'] += r.total;
 
   return json({
     settings: settings[0],

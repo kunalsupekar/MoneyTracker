@@ -3,6 +3,7 @@
 //          "outstanding" (from the Slice app) is stored as an adjustment entry for the difference.
 //   POST   /api/fixed      {name, amount}      PUT /api/fixed/:id {name?, amount?}    DELETE /api/fixed/:id
 //   PUT    /api/goals      {name, target}   (target null removes the goal)
+//   DELETE /api/receivables/:id               (remove money someone owes you, e.g. added by mistake)
 //   POST   /api/trips      {name, month?, budget?}   PUT /api/trips/:id {name?, budget?}   DELETE /api/trips/:id
 import { handle, json, readJson, route, db, money, text, id, todayIST, HttpError } from '../lib/http.mjs';
 
@@ -41,6 +42,11 @@ export default handle(async (req) => {
       select ${todayIST()}::date, 'adjustment', ${out}::numeric - c.amount, 'Set from Slice app', true
       from card_outstanding c where ${out}::numeric <> c.amount`);
     await sql.transaction(queries);
+    return json({ ok: true });
+  }
+
+  if (res === 'receivables' && m === 'DELETE' && rawId) {
+    await sql`delete from receivables where id = ${id(rawId)}`;   // its repayments go with it (cascade)
     return json({ ok: true });
   }
 
@@ -104,5 +110,5 @@ export default handle(async (req) => {
 });
 
 export const config = {
-  path: ['/api/settings', '/api/goals', '/api/fixed', '/api/fixed/:id', '/api/trips', '/api/trips/:id'],
+  path: ['/api/settings', '/api/goals', '/api/receivables/:id', '/api/fixed', '/api/fixed/:id', '/api/trips', '/api/trips/:id'],
 };
