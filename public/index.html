@@ -43,9 +43,14 @@
       <div class="hdr-t" id="hdr-title">Overview</div>
       <div class="hdr-s" id="status" aria-live="polite">Loading…</div>
     </div>
-    <button type="button" class="icon-btn" id="refresh" aria-label="Refresh">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
-    </button>
+    <div class="hdr-btns">
+      <button type="button" class="icon-btn" id="refresh" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+      </button>
+      <button type="button" class="icon-btn" data-act="go" data-view="more" aria-label="Settings and activity">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
   </header>
 
   <main>
@@ -77,6 +82,8 @@
       <div class="kpis">
         <button type="button" class="card kpi" data-act="go" data-view="people"><div class="lbl">To collect</div><div class="mid num" id="k-collect">—</div></button>
         <div class="card kpi"><div class="lbl">Your own share</div><div class="mid num" id="k-own">—</div></div>
+        <button type="button" class="card kpi" data-act="go" data-view="spends"><div class="lbl">Spent this month</div><div class="mid num" id="k-spent">—</div></button>
+        <button type="button" class="card kpi" data-act="go" data-view="plan" data-scroll="savings"><div class="lbl">Total savings</div><div class="mid num" id="k-saved">—</div></button>
         <button type="button" class="card kpi" data-act="go" data-view="plan"><div class="lbl">Card at zero by</div><div class="mid" id="k-zero">—</div></button>
         <button type="button" class="card kpi" data-act="go" data-view="more"><div class="lbl">Fixed / month</div><div class="mid num" id="k-fixed">—</div></button>
       </div>
@@ -89,6 +96,33 @@
       <div class="card">
         <div class="card-h"><h2>Recent</h2><button type="button" class="link" data-act="go" data-view="more" data-scroll="activity">All activity</button></div>
         <ul class="rows" id="recent"></ul>
+      </div>
+    </section>
+
+    <!-- Spends -->
+    <section class="view" id="v-spends" data-title="Spends" hidden>
+      <div class="card month-nav">
+        <button type="button" class="icon-btn" id="sp-prev" aria-label="Previous month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="mn-t" id="sp-month">—</div>
+        <button type="button" class="icon-btn" id="sp-next" aria-label="Next month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="card sp-total">
+        <div class="lbl">Spent this month</div>
+        <div class="big num" id="sp-total">—</div>
+        <div class="trip-stats">
+          <div><span class="lbl">Slice card</span><b class="num" id="sp-card">—</b></div>
+          <div><span class="lbl">Bank / UPI</span><b class="num" id="sp-bank">—</b></div>
+          <div><span class="lbl">Trips</span><b class="num" id="sp-trip">—</b></div>
+        </div>
+        <div class="hist" id="sp-hist" aria-label="Last 6 months"></div>
+      </div>
+      <div class="card">
+        <h2>By category</h2>
+        <div class="cats" id="sp-cats"></div>
+      </div>
+      <div class="card sp-list-card">
+        <div class="card-h"><h2 id="sp-list-t">Every spend</h2><button type="button" class="link" id="sp-clear" hidden>Show all</button></div>
+        <ul class="rows" id="sp-list"></ul>
       </div>
     </section>
 
@@ -126,12 +160,21 @@
         <p class="note" id="plan-note"></p>
       </div>
 
+      <div class="card" id="savings">
+        <div class="card-h"><h2>Savings</h2><button type="button" class="link" data-act="add" data-kind="save">+ Add saving</button></div>
+        <div class="lbl">Total saved</div>
+        <div class="big num" id="sv-total">—</div>
+        <div class="mute small" id="sv-month"></div>
+        <ul class="rows" id="sv-where" style="margin-top:8px"></ul>
+        <button type="button" class="btn sm" data-act="add" data-kind="withdraw" style="margin-top:10px">Took money out</button>
+      </div>
+
       <div id="trips"></div>
       <button type="button" class="btn block" id="trip-new">+ Plan a trip</button>
     </section>
 
     <!-- More -->
-    <section class="view" id="v-more" data-title="More" hidden>
+    <section class="view" id="v-more" data-title="Settings & activity" hidden>
       <div class="card" id="extra">
         <div class="card-h"><h2>Extra income</h2><button type="button" class="link" data-act="add" data-kind="extra">+ Add</button></div>
         <ul class="rows" id="extra-list"></ul>
@@ -167,14 +210,14 @@
   <nav class="tabbar" aria-label="Sections">
     <button type="button" data-view="home" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Card</button>
-    <button type="button" data-view="people">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg>People</button>
+    <button type="button" data-view="spends">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Spends</button>
     <button type="button" class="add" data-act="add" aria-label="Add an entry">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button type="button" data-view="people">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg>People</button>
     <button type="button" data-view="plan">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Plan</button>
-    <button type="button" data-view="more">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>More</button>
   </nav>
 
   <!-- Add-entry sheet -->
@@ -191,6 +234,11 @@
         <input id="f-amt" type="text" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount">
       </label>
 
+      <div class="seg2" data-field="paid" role="radiogroup" aria-label="Paid from">
+        <button type="button" role="radio" data-paid="card" aria-checked="true">Slice card</button>
+        <button type="button" role="radio" data-paid="bank" aria-checked="false">Bank / UPI</button>
+      </div>
+
       <label class="field" data-field="pick">Who paid you back
         <select id="f-pick"></select>
       </label>
@@ -204,6 +252,9 @@
         <input id="f-note" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
       </label>
       <label class="switch" data-field="card"><input id="f-card" type="checkbox" checked><span>Paid on the Slice card</span></label>
+      <div class="field" data-field="cat"><span>Category <span class="mute" id="f-cat-hint"></span></span>
+        <div class="chips cats-pick" id="f-cats" role="radiogroup" aria-label="Category"></div>
+      </div>
 
       <div data-field="split">
         <label class="switch"><input id="f-split" type="checkbox"><span>Split with friends</span></label>

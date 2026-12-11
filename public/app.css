@@ -219,3 +219,42 @@ dialog.sheet[open]{animation:up .25s cubic-bezier(.2,.8,.2,1)}
 @keyframes pop{from{opacity:0;transform:scale(.97)}}
 /* hover only where a real pointer exists (no sticky hover on iPhone) */
 @media (hover:hover){.btn:hover,.chip:hover,button.card:hover{filter:brightness(.97)}.link:hover{text-decoration:underline}}
+
+/* ---------- header buttons, savings bar ---------- */
+.hdr-btns{display:flex;gap:2px}
+.flow .b.save{background:var(--ok);opacity:.55}
+
+/* ---------- add sheet: paid from + category ---------- */
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-top:16px;border-radius:12px;background:var(--panel)}
+.seg2 button{min-height:40px;border:0;border-radius:9px;background:transparent;font-weight:500;color:var(--mute)}
+.seg2 button[aria-checked=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.cats-pick{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.cats-pick .chip{min-height:36px;padding:6px 12px;font-size:14px;color:var(--ink)}
+
+/* ---------- spends ---------- */
+.month-nav{display:flex;align-items:center;justify-content:space-between;padding:6px}
+.month-nav .icon-btn svg{width:22px;height:22px}
+.month-nav .icon-btn:disabled{opacity:.3}
+.mn-t{font:600 18px var(--serif)}
+.hist{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:130px;margin-top:16px}
+.hb{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;padding:0;border:0;background:none;color:var(--mute);font-size:11px}
+.hb i{display:block;width:100%;max-width:36px;border-radius:6px 6px 2px 2px;background:var(--blue2)}
+.hb.on i{background:var(--blue)}
+.hb.on{color:var(--ink);font-weight:600}
+.hb .hv{min-height:14px}
+.cats{display:grid;gap:4px}
+.cat{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:52px;padding:6px 8px;margin:0 -8px;border:0;border-radius:12px;background:none;text-align:left;font:inherit;color:inherit;box-sizing:content-box}
+.cat.on{background:var(--panel)}
+.cat .ci{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:var(--panel);font-size:18px}
+.cat.on .ci{background:var(--card)}
+.cat .cn{display:grid;gap:6px;font-weight:500}
+.cat .bw{display:block;height:6px;border-radius:3px;background:var(--panel);overflow:hidden}
+.cat.on .bw{background:var(--card)}
+.cat .b{display:block;height:100%;border-radius:3px;background:var(--blue)}
+.cat .cv{display:grid;justify-items:end;line-height:1.25}
+.rows li.sp{grid-template-columns:minmax(0,1fr) auto auto}
+.cat-sel{max-width:112px;min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:13px;color:var(--mute);-webkit-appearance:none;appearance:none;text-align:center}
+
+@media (min-width:900px){
+  #v-spends>.month-nav,#v-spends>.sp-list-card,#v-plan>#savings{grid-column:1/-1}
+}

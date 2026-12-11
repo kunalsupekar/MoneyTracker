@@ -42,6 +42,7 @@ function load() {
       lastLoad = Date.now();
       try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch {}
       showApp(); render();
+      if (view === 'spends') loadSpends(); else SP.data = null; // spends reload when next opened
       setStatus('Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
     } catch (e) {
       if (e instanceof SignedOut) return;
@@ -81,6 +82,7 @@ function go(v, scrollTo) {
   }
   $('hdr-title').textContent = $('v-' + v).dataset.title;
   try { sessionStorage.setItem('mt-view', v); } catch {}
+  if (v === 'spends') { renderSpends(); loadSpends(); }
   if (scrollTo) $(scrollTo)?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
 }
 
@@ -115,17 +117,21 @@ function nextStatement(day) {
 function render() {
   if (!S) return;
   const D = derive();
-  renderHome(D); renderPeople(D); renderPlan(D); renderMore(D);
+  renderHome(D); renderPeople(D); renderPlan(D); renderSavings(); renderMore(D);
 }
 
 const TYPE = {
   expense: 'Card spend', refund: 'Refund', card_payment: 'Bill paid', lent: 'Lent', repayment: 'Money back',
   income: 'Income', extra_income: 'Extra income', trip_expense: 'Trip', adjustment: 'Balance set',
+  saving: 'Saved', saving_withdrawal: 'From savings',
 };
+const ICON = { Food: '🍔', Groceries: '🛒', Shopping: '🛍️', Travel: '✈️', Fuel: '⛽', Bills: '🧾', Entertainment: '🎬',
+  Health: '💊', Education: '📚', Personal: '💇', Family: '👪', Other: '•' };
+const typeLabel = e => (e.type === 'expense' && !e.on_card ? 'Bank spend' : TYPE[e.type] || e.type);
 function actRow(e, canDelete) {
   const down = e.type === 'refund' || e.type === 'card_payment' || e.type === 'repayment' || e.type === 'extra_income';
   const title = e.note || e.person || TYPE[e.type];
-  const sub = [TYPE[e.type], shortDate(e.date),
+  const sub = [typeLabel(e), shortDate(e.date), e.type === 'expense' && e.category ? e.category : '',
     e.person && e.note ? e.person : '',
     e.type === 'trip_expense' ? (e.on_card ? 'on card' : 'cash/UPI') : ''].filter(Boolean).join(' · ');
   const badge = e.source === 'email' ? ' <span class="badge">email</span>' : e.source === 'statement' ? ' <span class="badge">statement</span>' : '';
@@ -170,19 +176,24 @@ function renderHome(D) {
   $('k-own').textContent = inr(own);
   $('k-zero').textContent = !out ? 'Already' : D.plan.pay ? (D.plan.done ? D.plan.when : '3+ years') : 'Set a plan';
   $('k-fixed').textContent = inr(D.fixed);
+  const sp = S.month.spend || { card: 0, bank: 0 };
+  $('k-spent').textContent = inr(Math.max(sp.card + sp.bank, 0) + (S.month.byType.trip_expense || 0));
+  $('k-saved').textContent = inr(S.savings ? S.savings.total : 0);
 
   // this month
   const bt = S.month.byType, sal = +s.income || 0, extra = bt.extra_income || 0;
-  const trip = bt.trip_expense || 0, spends = Math.max((bt.expense || 0) - (bt.refund || 0), 0);
-  const leftFixed = sal + extra - D.fixed, freeM = leftFixed - trip - spends;
-  const mx = Math.max(sal + extra, D.fixed + trip + spends, 1), w = v => Math.abs(v) / mx * 100;
+  const trip = bt.trip_expense || 0, spends = Math.max(sp.card + sp.bank, 0);
+  const saved = Math.max(S.savings ? S.savings.thisMonth : 0, 0);
+  const leftFixed = sal + extra - D.fixed, freeM = leftFixed - trip - spends - saved;
+  const mx = Math.max(sal + extra, D.fixed + trip + spends + saved, 1), w = v => Math.abs(v) / mx * 100;
   $('m-title').textContent = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
   $('flow').innerHTML =
     bar('Salary', inr(sal), w(sal)) +
     bar('Extra income', inr(extra), w(extra), 'in2') +
     bar('Fixed costs', '−' + inr(D.fixed), w(D.fixed), 'out') +
+    bar('Spends', '−' + inr(spends), w(spends), 'out') +
     bar('Trip spends', '−' + inr(trip), w(trip), 'out') +
-    bar('Card spends', '−' + inr(spends), w(spends), 'out') +
+    bar('Saved', '−' + inr(saved), w(saved), 'save') +
     bar('Left after fixed', inr(leftFixed), w(Math.max(leftFixed, 0)), 'left', 'sum') +
     `<div class="r free"><span>Free after all</span><span class="small mute" style="font-weight:400">${freeM < 0 ? 'Over by this much' : 'Salary + extra − everything'}</span><span class="num" style="color:var(${freeM < 0 ? '--red' : '--ok'})">${inr(freeM)}</span></div>`;
 
@@ -267,17 +278,118 @@ function renderMore(D) {
   $('log').innerHTML = S.activity.length ? S.activity.map(e => actRow(e, true)).join('') : empty('No activity yet.');
 }
 
+function renderSavings() {
+  const sv = S.savings || { total: 0, thisMonth: 0, byWhere: [] };
+  $('sv-total').textContent = inr(sv.total);
+  $('sv-month').textContent = sv.thisMonth
+    ? `${sv.thisMonth > 0 ? 'Saved' : 'Took out'} ${inr(Math.abs(sv.thisMonth))} this month`
+    : 'Nothing saved yet this month. Add savings you already have too, so the total is right.';
+  $('sv-where').innerHTML = sv.byWhere.map(w => `<li><div class="t">${esc(w.name)}</div><div class="amt">${inr(w.total)}</div><span></span></li>`).join('');
+}
+
+// ---------------------------------------------------------------- spends (by month and category)
+const SP = { month: ym(), data: null, filter: null, loading: false };
+const addMonths = (key, n) => { const [y, m] = key.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const monthLabel = (key, opt = { month: 'long', year: 'numeric' }) => new Date(key + '-01T00:00').toLocaleDateString('en-IN', opt);
+
+async function loadSpends() {
+  if (SP.loading) return;
+  SP.loading = true;
+  try { SP.data = await api('/api/spends?month=' + SP.month); renderSpends(); }
+  catch (e) { if (!(e instanceof SignedOut)) $('sp-list').innerHTML = empty('Could not load: ' + e.message); }
+  finally { SP.loading = false; }
+}
+function spendMonth(n) { SP.month = addMonths(SP.month, n); SP.filter = null; renderSpends(); loadSpends(); }
+
+function renderSpends() {
+  $('sp-month').textContent = monthLabel(SP.month);
+  $('sp-next').disabled = SP.month >= ym();
+  const d = SP.data && SP.data.month === SP.month ? SP.data : null;
+  if (!d) { $('sp-list').innerHTML = empty('Loading…'); return; }
+  const signed = x => (x.type === 'refund' ? -x.amount : x.amount);
+  const card = sum(d.items.filter(x => x.type !== 'trip_expense' && x.on_card), signed);
+  const bank = sum(d.items.filter(x => x.type !== 'trip_expense' && !x.on_card), signed);
+  const trip = sum(d.items.filter(x => x.type === 'trip_expense'), signed);
+  $('sp-total').textContent = inr(card + bank + trip);
+  $('sp-card').textContent = inr(card); $('sp-bank').textContent = inr(bank); $('sp-trip').textContent = inr(trip);
+
+  // last 6 months; tap a bar to open that month
+  const hist = []; for (let i = 5; i >= 0; i--) { const k = addMonths(SP.month, -i); hist.push({ k, v: (d.history.find(h => h.month === k) || {}).total || 0 }); }
+  const hmax = Math.max(...hist.map(h => h.v), 1);
+  $('sp-hist').innerHTML = hist.map(h => `<button type="button" class="hb ${h.k === SP.month ? 'on' : ''}" data-month="${h.k}" aria-label="${monthLabel(h.k)}: ${inr(h.v)}">
+    <span class="hv num">${h.v ? (h.v >= 1000 ? '₹' + (h.v / 1000).toFixed(h.v >= 10000 ? 0 : 1) + 'k' : inr(h.v)) : ''}</span>
+    <i style="height:${Math.max(h.v / hmax * 100, h.v ? 3 : 0).toFixed(1)}%"></i>
+    <span class="hm">${monthLabel(h.k, { month: 'short' })}</span></button>`).join('');
+
+  // categories
+  const byCat = {};
+  for (const x of d.items) byCat[x.category] = (byCat[x.category] || 0) + signed(x);
+  const cats = Object.entries(byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = sum(cats, c => c[1]) || 1;
+  $('sp-cats').innerHTML = cats.length ? cats.map(([c, v]) => `<button type="button" class="cat ${SP.filter === c ? 'on' : ''}" data-filter="${esc(c)}">
+      <span class="ci" aria-hidden="true">${ICON[c] || '•'}</span>
+      <span class="cn">${esc(c)}<span class="bw"><span class="b" style="width:${(v / cats[0][1] * 100).toFixed(1)}%"></span></span></span>
+      <span class="cv"><b class="num">${inr(v)}</b><span class="mute small">${Math.round(v / total * 100)}%</span></span></button>`).join('')
+    : '<p class="mute">No spends this month yet.</p>';
+
+  // list
+  const list = SP.filter ? d.items.filter(x => x.category === SP.filter) : d.items;
+  $('sp-list-t').textContent = SP.filter ? `${ICON[SP.filter] || ''} ${SP.filter}` : 'Every spend';
+  $('sp-clear').hidden = !SP.filter;
+  const cats_ = (S && S.categories) || Object.keys(ICON);
+  $('sp-list').innerHTML = list.length ? list.map(x => {
+    const sub = [shortDate(x.date), x.type === 'trip_expense' ? (x.trip || 'Trip') : '', x.on_card ? 'card' : 'bank/UPI', x.type === 'refund' ? 'refund' : ''].filter(Boolean).join(' · ');
+    return `<li class="sp"><div><div class="t">${esc(x.note || x.merchant || 'Spend')}</div><div class="sub">${esc(sub)}${x.source === 'email' ? ' <span class="badge">email</span>' : ''}</div></div>
+      <div class="amt ${x.type === 'refund' ? 'down' : ''}">${x.type === 'refund' ? '+' : ''}${inr(x.amount)}</div>
+      <select class="cat-sel" data-cat-id="${x.id}" aria-label="Category for ${esc(x.note || 'spend')}">${cats_.map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></li>`;
+  }).join('') : empty('Nothing here.');
+}
+$('sp-prev').addEventListener('click', () => spendMonth(-1));
+$('sp-next').addEventListener('click', () => spendMonth(1));
+$('sp-clear').addEventListener('click', () => { SP.filter = null; renderSpends(); });
+$('sp-hist').addEventListener('click', e => { const b = e.target.closest('[data-month]'); if (b && b.dataset.month !== SP.month) { SP.month = b.dataset.month; SP.filter = null; renderSpends(); loadSpends(); } });
+$('sp-cats').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (!b) return; SP.filter = SP.filter === b.dataset.filter ? null : b.dataset.filter; renderSpends(); $('sp-list-t').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+$('sp-list').addEventListener('change', async e => {
+  const s = e.target.closest('[data-cat-id]'); if (!s) return;
+  const it = SP.data && SP.data.items.find(x => String(x.id) === s.dataset.catId);
+  try { await api('/api/entries/' + s.dataset.catId, { method: 'PATCH', body: { category: s.value } }); if (it) it.category = s.value; renderSpends(); toast('Moved to ' + s.value); }
+  catch (err) { if (!(err instanceof SignedOut)) toast(err.message); }
+});
+
 // ---------------------------------------------------------------- add sheet
 const KINDS = {
-  spend:   { label: 'Card spend',      note: 'What for',  ph: 'Swiggy, petrol, Amazon', show: ['note', 'split'] },
-  payment: { label: 'Bill paid',       note: 'Note',      ph: 'Paid from bank',         show: ['note'] },
-  repaid:  { label: 'Got money back',                                                  show: ['pick'] },
-  lend:    { label: 'Someone owes me', note: 'What for',  ph: 'Sent money, tickets',    show: ['person', 'note'] },
-  trip:    { label: 'Trip expense',    note: 'What for',  ph: 'Hotel, cab, food',       show: ['trip', 'note', 'card'] },
-  refund:  { label: 'Refund',          note: 'From',      ph: 'Amazon return',          show: ['note'] },
-  extra:   { label: 'Extra income',    note: 'From',      ph: 'Freelance, side work',   show: ['note'] },
+  spend:    { label: 'Spend',           note: 'What for',  ph: 'Swiggy, petrol, Amazon',   show: ['paid', 'note', 'cat', 'split'] },
+  payment:  { label: 'Bill paid',       note: 'Note',      ph: 'Paid from bank',           show: ['note'] },
+  repaid:   { label: 'Got money back',                                                    show: ['pick'] },
+  lend:     { label: 'Someone owes me', note: 'What for',  ph: 'Sent money, tickets',      show: ['person', 'note'] },
+  save:     { label: 'Saving',          note: 'Where',     ph: 'SIP, FD, RD, savings a/c', show: ['note'] },
+  trip:     { label: 'Trip expense',    note: 'What for',  ph: 'Hotel, cab, food',         show: ['trip', 'note', 'card'] },
+  refund:   { label: 'Refund',          note: 'From',      ph: 'Amazon return',            show: ['note', 'cat'] },
+  extra:    { label: 'Extra income',    note: 'From',      ph: 'Freelance, side work',     show: ['note'] },
+  withdraw: { label: 'Took out savings', note: 'From where', ph: 'SIP, FD, savings a/c',   show: ['note'] },
 };
 $('kinds').innerHTML = Object.entries(KINDS).map(([k, v]) => `<button type="button" class="chip" role="radio" data-kind="${k}" aria-checked="false">${v.label}</button>`).join('');
+
+let paidFrom = 'card', cat = '';
+function setPaid(p) {
+  paidFrom = p;
+  for (const b of document.querySelectorAll('[data-paid]')) b.setAttribute('aria-checked', b.dataset.paid === p);
+}
+function setCat(c) {
+  cat = c;
+  for (const b of $('f-cats').children) b.setAttribute('aria-checked', b.dataset.cat === c);
+  $('f-cat-hint').textContent = c ? '' : '· guessed from the name';
+}
+function fillCats() {
+  const list = (S && S.categories) || Object.keys(ICON);
+  $('f-cats').innerHTML = `<button type="button" class="chip" role="radio" data-cat="">Auto</button>` +
+    list.map(c => `<button type="button" class="chip" role="radio" data-cat="${esc(c)}">${ICON[c] || ''} ${esc(c)}</button>`).join('');
+  setCat(cat);
+}
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-paid]'); if (p) setPaid(p.dataset.paid);
+  const c = e.target.closest('#f-cats [data-cat]'); if (c) setCat(c.dataset.cat);
+});
 
 function setKind(k) {
   kind = k; const K = KINDS[k];
@@ -311,6 +423,7 @@ function openSheet(k = 'spend', preset = {}) {
   $('f').reset();
   shareTouched = false; $('split-box').hidden = true; $('f-card').checked = true;
   $('f-date').value = today(); $('f-date').max = today();
+  setPaid(preset.paid || 'card'); cat = ''; fillCats();
   setKind(k);
   if (preset.rid) { $('f-amt').value = ''; fillPick(preset.rid); }
   if (preset.trip) fillTrips(preset.trip);
@@ -329,7 +442,7 @@ function autoShare() {
   const a = num($('f-amt').value), n = splitNames().length;
   if (!shareTouched) $('f-share').value = a && n ? Math.round(a / (n + 1)) : '';
   const sh = num($('f-share').value);
-  $('split-hint').textContent = a && n && sh ? `Card +${inr(a)} · ${n} ${n === 1 ? 'person owes' : 'people owe'} you ${inr(sh * n)} · your share ${inr(a - sh * n)}` : 'Equal split includes you; change the amount if it was not equal.';
+  $('split-hint').textContent = a && n && sh ? `${paidFrom === 'card' ? 'Card +' : 'Bank −'}${inr(a)} · ${n} ${n === 1 ? 'person owes' : 'people owe'} you ${inr(sh * n)} · your share ${inr(a - sh * n)}` : 'Equal split includes you; change the amount if it was not equal.';
 }
 $('f-split').addEventListener('change', () => { $('split-box').hidden = !$('f-split').checked; if ($('f-split').checked) { autoShare(); $('f-people').focus(); } });
 $('f-amt').addEventListener('input', autoShare);
@@ -342,6 +455,8 @@ $('f').addEventListener('submit', async e => {
   const msg = t => { $('f-msg').textContent = t; };
   if (amount <= 0) { msg('Enter an amount.'); $('f-amt').focus(); return; }
   const body = { kind, amount, date: $('f-date').value || today(), note: $('f-note').value.trim() };
+  if (kind === 'spend') body.paid_from = paidFrom;
+  if ((kind === 'spend' || kind === 'refund') && cat) body.category = cat;
   if (kind === 'spend' && $('f-split').checked && splitNames().length) { body.people = splitNames(); body.share = num($('f-share').value); }
   if (kind === 'lend') { body.person = $('f-person').value.trim(); if (!body.person) { msg('Who owes you?'); $('f-person').focus(); return; } }
   if (kind === 'repaid') { body.receivable_id = +$('f-pick').value; if (!body.receivable_id) { msg('Nobody owes you anything right now.'); return; } }
@@ -353,7 +468,7 @@ $('f').addEventListener('submit', async e => {
     const res = await api('/api/entries', { method: 'POST', body });
     closeSheet();
     await load();
-    toast(`Saved ${inr(amount)} · ${KINDS[kind].label.toLowerCase()}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
+    toast(`Saved ${inr(amount)} · ${kind === 'spend' ? (paidFrom === 'card' ? 'card spend' : 'bank spend') : KINDS[kind].label.toLowerCase()}`,() => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
   } catch (err) {
     if (!(err instanceof SignedOut)) msg(err.message);
   } finally { for (const b of [$('f-go'), $('f-go-top')]) b.disabled = false; }

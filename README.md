@@ -49,12 +49,30 @@ The login cookie is `Secure` and `HttpOnly`, so the site must be served over HTT
 
 Open the site in **Safari**, tap **Share → Add to Home Screen**. It opens full screen like an app, with the ₹ icon. Sign in once and you stay signed in for 90 days. Let iCloud Keychain save the password.
 
+## 6. Daily import of Slice transactions (free, automatic)
+
+```
+Main Gmail --(filter: from Slice -> forward)--> dedicated Gmail --(Apps Script, every 5 min)--> /api/ingest --> Neon
+```
+
+1. **Create a new Gmail account** just for this, e.g. `kunal.slice.alerts@gmail.com`. Nothing ever gets access to your main inbox.
+2. **Forward Slice emails from your main Gmail.** On a computer, open Gmail on the web (the phone app can't do this):
+   - **Settings → Forwarding and POP/IMAP → Add a forwarding address** → the new account. Confirm the code that arrives there.
+   - **Search** `from:(<Slice's sender address>)` → **Create filter → Forward it to** the new account. Tick "Also apply to matching conversations" to forward the last few too.
+3. **Install the script.** Sign in to [script.google.com](https://script.google.com) **as the new account**, create a project, and paste `apps-script/Code.gs` into it.
+   - Under **Project Settings → Script properties**, add `API_URL` = `https://money.yourdomain.com/api/ingest` and `INGEST_KEY` (the same value as in Netlify).
+   - Run **testParse**. The log shows how each Slice email was read. Check the amounts and merchants.
+   - Set `DRY_RUN = false`, then run **installTrigger** once.
+
+From then on, card spends appear in the app within about 5 minutes, tagged `email`, with a category guessed from the merchant. Each email is imported only once, even if it arrives twice. **Bank/UPI spends you add yourself:** tap **+ → Spend → Bank / UPI**.
+
 ## How it works on the phone
 
 - **Card** (home): utilisation, the limit bar (owed back / your own / available), a "pay ₹X by <date>" reminder once the statement day is set, this month's money, and recent entries.
-- **+** opens the add sheet: card spend (with optional split), bill paid, got money back, someone owes me, trip expense, refund, extra income. After each save, **Undo** appears for 6 seconds.
+- **Spends**: a month at a time: total (card vs bank/UPI vs trips), last 6 months, spending by category, every spend (tap its category to change it).
+- **+** opens the add sheet: spend (Slice card or bank/UPI, category, optional split), saving, bill paid, got money back, someone owes me, trip expense, refund, extra income. After each save, **Undo** appears for 6 seconds.
 - **People**: what each person owes, with **Paid in full** or **Got part** buttons.
-- **Plan**: how much you clear each month, the month-by-month path to zero, and trip budgets.
-- **More**: extra income, fixed costs, card settings (salary, limit, statement day, set outstanding from the Slice app), and the full activity list with delete.
+- **Plan**: the month-by-month path to zero, total savings (and where they are), and trip budgets.
+- **Gear icon** (top right): extra income, fixed costs, card settings (salary, limit, statement day, set outstanding from the Slice app), and the full activity list with delete.
 
 The app refreshes whenever you switch back to it, so spends added by the email ingest (build step 3) show up without reloading.

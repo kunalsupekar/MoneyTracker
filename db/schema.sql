@@ -40,7 +40,8 @@ create table if not exists entries (
   date          date not null,
   type          text not null check (type in
                   ('expense','refund','card_payment','lent','repayment',
-                   'income','extra_income','trip_expense','adjustment')),
+                   'income','extra_income','trip_expense','adjustment',
+                   'saving','saving_withdrawal')),
   amount        numeric(12,2) not null check (amount > 0 or type = 'adjustment'),  -- adjustment is signed
   note          text not null default '',
   merchant      text,
@@ -48,12 +49,18 @@ create table if not exists entries (
   person        text,
   receivable_id int references receivables(id) on delete cascade,
   trip_id       int references trips(id) on delete set null,
-  on_card       boolean not null default false,
+  on_card       boolean not null default false,  -- expense/trip/refund: true = Slice card, false = bank/UPI
   source        text not null default 'manual' check (source in ('manual','email','statement','seed')),
   source_ref    text,                 -- Gmail message id or statement line hash
   created_at    timestamptz not null default now(),
   unique (source, source_ref)
 );
+
+-- Databases created before savings existed: refresh the allowed types (no-op on a new database).
+alter table entries drop constraint if exists entries_type_check;
+alter table entries add constraint entries_type_check check (type in
+  ('expense','refund','card_payment','lent','repayment','income','extra_income',
+   'trip_expense','adjustment','saving','saving_withdrawal'));
 
 -- Deleting a split spend / lent entry removes the receivable it created (and that receivable's repayments).
 alter table receivables drop constraint if exists receivables_entry_id_fkey;
@@ -67,11 +74,19 @@ create index if not exists entries_trip_idx on entries (trip_id) where trip_id i
 -- The accounting rules from CLAUDE.md, in one place.
 create or replace view card_outstanding as
 select coalesce(sum(case
-         when type in ('expense', 'adjustment')   then amount
-         when type = 'trip_expense' and on_card   then amount
-         when type in ('refund', 'card_payment')  then -amount
+         when type = 'adjustment'                              then amount
+         when type in ('expense', 'trip_expense') and on_card  then amount   -- bank/UPI spends don't touch the card
+         when type = 'refund' and on_card                      then -amount
+         when type = 'card_payment'                            then -amount
          else 0 end), 0) as amount
 from entries;
+
+-- Savings balance: money put away minus money taken out.
+create or replace view savings_total as
+select coalesce(sum(case when type = 'saving' then amount else -amount end), 0) as amount
+from entries where type in ('saving', 'saving_withdrawal');
+
+create index if not exists entries_type_date_idx on entries (type, date);
 
 create or replace view receivable_status as
 select r.id, r.person, r.note, r.amount, r.created_on, r.entry_id,
