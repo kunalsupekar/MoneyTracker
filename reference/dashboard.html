@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Money Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a personal money desk, calm and exact
+   IDEA a card statement's limit bar, split into money that comes back, money that is yours, and headroom
+   PICTURE one large limit bar of ₹1,95,000 in three fields, then a payoff ladder month by month
+   COLOUR white ground, ink #14110f, ultramarine #1d2bd8 leading, pale ultramarine for money owed back, red only for high use
+   TYPE Spectral 600 for titles and big figures, Inter for everything else
+   LAYOUT title + figures across the top, bar full width beneath; two columns below on a laptop, one on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf3);--mute:light-dark(#5d6170,#a3a6b8);--line:light-dark(#e3e4ea,#262838);--panel:light-dark(#f6f7fa,#151726);--blue:light-dark(#1d2bd8,#7d87ff);--blue2:light-dark(#c9cdfb,#33398a);--red:light-dark(#c8231b,#ff6b5f);--ok:light-dark(#1d7a4a,#5fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Spectral,Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin:0}
+h2{font-size:24px;margin-bottom:12px}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.mute{color:var(--mute)}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button.sm{min-height:36px;padding:4px 12px;font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px 40px;align-items:end}
+.top h1{font-size:clamp(30px,4.2vw,48px);text-wrap:balance}
+.status{font-size:14px;margin-top:10px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 20px}
+.kpi .big{font-size:clamp(24px,2.6vw,32px)}
+.kpi .l{font-size:13px;color:var(--mute)}
+.kpi.warn .big{color:var(--red)}
+.bar{margin-top:32px}
+.track{display:flex;height:72px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.seg{height:100%;transition:width .6s ease}
+.seg.back{background:var(--blue2)}.seg.own{background:var(--blue)}.seg.free{background:repeating-linear-gradient(135deg,var(--panel) 0 8px,var(--bg) 8px 16px)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:12px;font-size:14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="band" id="overview">
+<div class="wrap">
+ <div class="top">
+  <div>
+   <h1 id="headline">Loading your numbers…</h1>
+   <div class="status mute" id="status">Connecting to your saved data.</div>
+  </div>
+  <div class="kpis">
+   <div class="kpi" id="k-out"><div class="big num" id="v-out">—</div><div class="l">Card outstanding</div></div>
+   <div class="kpi" id="k-util"><div class="big num" id="v-util">—</div><div class="l">Utilisation of <span id="v-limit">—</span></div></div>
+   <div class="kpi"><div class="big num" id="v-free">—</div><div class="l">Limit still available</div></div>
+   <div class="kpi"><div class="big num" id="v-collect">—</div><div class="l">To collect from people</div></div>
+   <div class="kpi"><div class="big num" id="v-own">—</div><div class="l">Your own share of the card</div></div>
+   <div class="kpi"><div class="big num" id="v-fixed">—</div><div class="l">Fixed costs each month</div></div>
+  </div>
+ </div>
+ <div class="bar" id="limitbar">
+  <div class="track" role="img" id="track" aria-label="Card limit breakdown"><div class="seg back" id="s-back"></div><div class="seg own" id="s-own"></div><div class="seg free" id="s-free"></div></div>
+  <div class="legend"><span><i style="background:var(--blue2)"></i>Owed back by people <b class="num" id="lg-back"></b></span><span><i style="background:var(--blue)"></i>Your own spending <b class="num" id="lg-own"></b></span><span><i style="background:var(--panel);border:1px solid var(--line)"></i>Available <b class="num" id="lg-free"></b></span></div>
+ </div>
+</div>
+</section>
+
+<style>
+.entry{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.form{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.form label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.form .hide{display:none}
+.msg{font-size:14px;margin-top:10px;min-height:22px}
+@media(max-width:720px){.form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.form .wide{grid-column:1/-1}}
+</style>
+<section class="band entry" id="add">
+<div class="wrap">
+ <h2>Add an entry</h2>
+ <div class="tabs" id="tabs">
+  <button type="button" data-k="spend" aria-pressed="true">Card spend</button>
+  <button type="button" data-k="payment" aria-pressed="false">Card bill payment</button>
+  <button type="button" data-k="repaid" aria-pressed="false">Got money back</button>
+  <button type="button" data-k="lend" aria-pressed="false">Someone owes me</button>
+  <button type="button" data-k="extra" aria-pressed="false">Extra income</button>
+  <button type="button" data-k="trip" aria-pressed="false">Trip expense</button>
+ </div>
+ <form class="form" id="f">
+  <label>Amount (₹)<input id="f-amt" type="number" inputmode="decimal" min="1" step="1" required></label>
+  <label class="wide" id="w-note">Note<input id="f-note" type="text" placeholder="e.g. Swiggy, petrol, hotel"></label>
+  <label class="wide" id="w-person">Person<input id="f-person" type="text" list="people" placeholder="Name"></label>
+  <label class="wide" id="w-pick">Who paid you back<select id="f-pick"></select></label>
+  <label class="wide" id="w-split">Their share, if split (₹)<input id="f-split" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></label>
+  <label class="wide" id="w-card" style="display:flex;gap:8px;align-items:center;min-height:44px;color:var(--ink)"><input id="f-card" type="checkbox" checked style="min-height:auto;width:20px;height:20px"> Paid on Slice card</label>
+  <button class="pri" type="submit" id="f-go">Save</button>
+ </form>
+ <datalist id="people"></datalist>
+ <div class="msg mute" id="f-msg"></div>
+</div>
+</section>
+
+<style>
+.month{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:40px}
+.flow .r{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr) 100px;gap:12px;align-items:center;padding:7px 0;font-size:15px}
+.flow .b{height:22px;border-radius:4px;background:var(--blue)}
+.flow .b.in2{background:var(--blue2)}.flow .b.out{background:var(--red);opacity:.75}.flow .b.left{background:var(--ok)}
+.flow .r.sum{border-top:1px solid var(--line);margin-top:6px;padding-top:12px;font-weight:600}
+@media(max-width:820px){.month{grid-template-columns:minmax(0,1fr)}.flow .r{grid-template-columns:minmax(0,120px) minmax(0,1fr) 92px}}
+</style>
+<section class="band" id="thismonth" style="padding-bottom:0">
+<div class="wrap month">
+ <div>
+  <h2 id="m-title">This month</h2>
+  <div class="flow" id="flow"></div>
+ </div>
+ <div id="extra">
+  <h2>Extra income</h2>
+  <ul class="rows" id="extra-list"></ul>
+  <div class="tot"><span id="extra-lbl">This month</span><span class="num" id="extra-tot"></span></div>
+ </div>
+</div>
+</section>
+
+<style>
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+.rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.rows li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.rows .who{font-weight:600}.rows .sub{font-size:14px;color:var(--mute)}
+.rows .amt{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.tot{display:flex;justify-content:space-between;padding-top:12px;font-weight:600}
+.ladder .r{display:grid;grid-template-columns:90px minmax(0,1fr) 96px;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.ladder .b{height:18px;background:var(--blue);border-radius:4px}
+.ladder .r.first .b{background:var(--red)}.ladder .r.done .b{background:var(--ok);min-width:6px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;margin-bottom:14px}
+.ctl label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.ctl input[type=number]{width:150px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:15px;margin-top:14px}
+.note.bad{border-color:var(--red)}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="details">
+<div class="wrap cols">
+ <div id="collect">
+  <h2>Money to collect</h2>
+  <ul class="rows" id="recv"></ul>
+  <div class="tot"><span>Total still owed to you</span><span class="num" id="recv-tot"></span></div>
+ </div>
+ <div id="plan">
+  <h2>Path to zero utilisation</h2>
+  <div class="ctl">
+   <label>Net amount you can clear each month (₹)<input id="p-pay" type="number" inputmode="decimal" min="0" step="1000"></label>
+   <label style="display:flex;gap:8px;align-items:center;min-height:44px;color:var(--ink)"><input id="p-use" type="checkbox" style="min-height:auto;width:20px;height:20px"> Put money collected toward the card</label>
+  </div>
+  <div class="ladder" id="ladder"></div>
+  <div class="note mute" id="plan-note"></div>
+ </div>
+</div>
+</section>
+
+<style>
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 130px auto;gap:8px;align-items:center;margin-bottom:8px}
+.ed input{width:100%}
+.log li{grid-template-columns:auto minmax(0,1fr) auto}
+.log .d{font-size:13px;color:var(--mute);white-space:nowrap}
+@media(max-width:980px){.three{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="more" style="padding-top:0">
+<div class="wrap three">
+ <div id="fixed">
+  <h2>Fixed every month</h2>
+  <div id="fixed-list"></div>
+  <button type="button" class="sm" id="fixed-add">Add a fixed cost</button>
+  <div class="tot"><span>Total</span><span class="num" id="fixed-tot"></span></div>
+ </div>
+ <div id="trip">
+  <h2>Trip budget</h2>
+  <div id="goal-list"></div>
+  <div class="tot"><span>Spent so far</span><span class="num" id="trip-spent"></span></div>
+  <div class="tot" style="font-weight:500"><span>Budget left</span><span class="num" id="trip-left"></span></div>
+  <ul class="rows" id="trip-list" style="margin-top:10px"></ul>
+  <div class="note" id="trip-note"></div>
+ </div>
+ <div id="settings">
+  <h2>Card settings</h2>
+  <div class="ctl">
+   <label>Monthly salary (₹)<input id="s-inc" type="number" min="0" step="1000"></label>
+   <label>Credit limit (₹)<input id="s-limit" type="number" min="1" step="1000"></label>
+   <label>Statement day of month<input id="s-stmt" type="number" min="1" max="31" placeholder="e.g. 15"></label>
+   <label>Set outstanding from Slice app (₹)<input id="s-out" type="number" min="0" step="1"></label>
+  </div>
+  <button type="button" class="sm" id="s-save">Save settings</button>
+  <button type="button" class="sm" id="undo" disabled>Undo last change</button>
+  <div class="note mute" id="stmt-note"></div>
+ </div>
+</div>
+</section>
+
+<section class="band" id="activity" style="padding-top:0">
+<div class="wrap">
+ <h2>Activity</h2>
+ <ul class="rows log" id="log"></ul>
+</div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>'₹'+Math.round(Number(n)||0).toLocaleString('en-IN');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const monthName=(y,m)=>new Date(y,m,1).toLocaleDateString('en-IN',{month:'short',year:'numeric'});
+const blank=()=>({income:0,limit:195000,statementDay:null,outstanding:0,monthlyPay:0,useCollected:true,fixed:[],recv:[],goals:[],extra:[],log:[]});
+const ym=()=>today().slice(0,7);
+const sum=(a,f=x=>x.amount)=>a.reduce((t,x)=>t+(+f(x)||0),0);
+
+let S=null,db=null,ref=null,local=false,undoStack=[],kind='spend',saving=Promise.resolve();
+
+function setStatus(t){$('status').textContent=t}
+function persist(){
+  const snap=JSON.parse(JSON.stringify(S));
+  if(local){try{localStorage.setItem('money-tracker',JSON.stringify(snap))}catch(e){}return}
+  saving=saving.then(()=>ref.set(snap)).catch(e=>setStatus('Could not save: '+(e&&e.code||'error')+'. Your last change may not be kept.'));
+}
+function change(fn,logEntry){
+  undoStack.push(JSON.stringify(S));if(undoStack.length>20)undoStack.shift();
+  fn(S);
+  if(logEntry)S.log.unshift({id:uid(),date:today(),...logEntry}),S.log=S.log.slice(0,200);
+  render();persist();
+}
+const owedOf=r=>Math.max((+r.amount||0)-(+r.received||0),0);
+
+function render(){
+  if(!S)return;
+  const lim=+S.limit||1,out=Math.max(+S.outstanding||0,0);
+  const collect=S.recv.reduce((a,r)=>a+owedOf(r),0);
+  const back=Math.min(collect,out),own=Math.max(out-collect,0),free=Math.max(lim-out,0);
+  const util=out/lim*100,fixed=S.fixed.reduce((a,f)=>a+(+f.amount||0),0);
+  $('headline').textContent=out?`Your Slice card is ${util.toFixed(0)}% used, and ${inr(back)} of it is owed back to you`:'Your Slice card is clear: 0% utilisation';
+  $('v-out').textContent=inr(out);$('v-util').textContent=util.toFixed(1)+'%';$('v-limit').textContent=inr(lim);
+  $('k-util').classList.toggle('warn',util>30);$('v-free').textContent=inr(free);$('v-collect').textContent=inr(collect);
+  $('v-own').textContent=inr(own);$('v-fixed').textContent=inr(fixed);
+  const pct=v=>(v/lim*100).toFixed(2)+'%';
+  $('s-back').style.width=pct(back);$('s-own').style.width=pct(Math.min(own,lim));$('s-free').style.width=pct(free);
+  $('lg-back').textContent=inr(back);$('lg-own').textContent=inr(own);$('lg-free').textContent=inr(free);
+  $('track').setAttribute('aria-label',`${inr(back)} owed back, ${inr(own)} your own, ${inr(free)} available of ${inr(lim)}`);
+
+  // people
+  const open=S.recv.filter(r=>owedOf(r)>0),closed=S.recv.filter(r=>owedOf(r)<=0);
+  $('recv').innerHTML=open.length?open.map(r=>`<li><div><div class="who">${esc(r.person)}</div><div class="sub">${esc(r.note||'')}${r.received?` · got ${inr(r.received)} of ${inr(r.amount)}`:''}</div></div><div class="amt">${inr(owedOf(r))}</div><button type="button" class="sm" data-paid="${esc(r.id)}">Paid</button></li>`).join(''):'<li><div class="mute">Nobody owes you anything right now.</div></li>';
+  if(closed.length)$('recv').innerHTML+=`<li><div class="sub">Settled: ${closed.map(r=>esc(r.person)+' '+inr(r.amount)).join(', ')}</div><div></div><button type="button" class="sm" id="clear-settled">Clear</button></li>`;
+  $('recv-tot').textContent=inr(collect);
+  const names=[...new Set(S.recv.map(r=>r.person))];
+  $('people').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
+  $('f-pick').innerHTML=open.map(r=>`<option value="${esc(r.id)}">${esc(r.person)}: ${esc(r.note||'')} (${inr(owedOf(r))})</option>`).join('')||'<option value="">No one owes you</option>';
+
+  // plan
+  if(document.activeElement!==$('p-pay'))$('p-pay').value=S.monthlyPay||'';
+  $('p-use').checked=!!S.useCollected;
+  const pay=+S.monthlyPay||0,rows=[];const d=new Date();let y=d.getFullYear(),m=d.getMonth();
+  let bal=out;rows.push({l:'Now',v:bal,c:'first'});
+  if(S.useCollected&&back>0){bal-=back;rows.push({l:'Collected',v:bal})}
+  let n=0;
+  if(pay>0){while(bal>0&&n<36){bal=Math.max(bal-pay,0);rows.push({l:monthName(y,m+n),v:bal,c:bal===0?'done':''});n++}}
+  $('ladder').innerHTML=rows.map(r=>`<div class="r ${r.c||''}"><span>${esc(r.l)}</span><div><div class="b" style="width:${out?Math.max(r.v/out*100,r.c==='done'?2:0).toFixed(1):0}%"></div></div><span class="num" style="text-align:right">${inr(r.v)}</span></div>`).join('');
+  let note;
+  if(!pay)note='Enter how much you can clear each month to see when you reach zero.';
+  else if(bal>0)note=`At ${inr(pay)} a month it takes more than 3 years. Try a larger amount.`;
+  else note=`At ${inr(pay)} a month${S.useCollected&&back?' plus the '+inr(back)+' people owe you':''}, the card reaches zero by ${rows[rows.length-1].l}, in ${n} month${n===1?'':'s'}. "Net" means your payment minus new spends that month.`;
+  if(+S.income)note+=` Your salary leaves ${inr(S.income-fixed)} a month after fixed costs; this plan uses salary only, so extra income is a bonus.`;
+  $('plan-note').textContent=note;
+
+  // fixed
+  $('fixed-list').innerHTML=S.fixed.map(f=>`<div class="ed"><input aria-label="Name" data-fn="${esc(f.id)}" value="${esc(f.name)}"><input aria-label="Amount" type="number" data-fa="${esc(f.id)}" value="${esc(f.amount)}"><button type="button" class="sm" data-fx="${esc(f.id)}" aria-label="Remove">✕</button></div>`).join('');
+  $('fixed-tot').textContent=inr(fixed);
+
+  // this month
+  const mk=ym(),sal=+S.income||0;
+  const extraM=S.extra.filter(x=>(x.date||'').startsWith(mk)),extraT=sum(extraM);
+  const g=S.goals[0],tripX=g?g.expenses:[],tripSpent=sum(tripX),tripM=sum(tripX.filter(x=>(x.date||'').startsWith(mk)));
+  const spendM=sum(S.log.filter(e=>e.kind==='spend'&&(e.date||'').startsWith(mk)));
+  const leftFixed=sal+extraT-fixed,freeM=leftFixed-tripM-spendM;
+  $('m-title').textContent=new Date().toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+  const fl=[{l:'Salary',v:sal,c:''},{l:'Extra income',v:extraT,c:'in2'},{l:'Fixed costs',v:-fixed,c:'out'},{l:'Trip spends',v:-tripM,c:'out'},{l:'Other card spends',v:-spendM,c:'out'}];
+  const mx=Math.max(sal+extraT,fixed+tripM+spendM,1);
+  $('flow').innerHTML=fl.map(r=>`<div class="r"><span>${r.l}</span><div><div class="b ${r.c}" style="width:${(Math.abs(r.v)/mx*100).toFixed(1)}%"></div></div><span class="num" style="text-align:right">${r.v<0?'−':''}${inr(Math.abs(r.v))}</span></div>`).join('')+
+    `<div class="r sum"><span>Left after fixed</span><div><div class="b left" style="width:${(Math.max(leftFixed,0)/mx*100).toFixed(1)}%"></div></div><span class="num" style="text-align:right">${inr(leftFixed)}</span></div>`+
+    `<div class="r sum" style="margin-top:0;border:0;padding-top:4px"><span>Free after everything</span><div class="mute" style="font-weight:400;font-size:13px">${freeM<0?'Over by this much':'Salary + extra − all of the above'}</div><span class="num" style="text-align:right;color:var(${freeM<0?'--red':'--ok'})">${freeM<0?'−':''}${inr(Math.abs(freeM))}</span></div>`;
+  $('extra-list').innerHTML=extraM.length?extraM.map(x=>`<li><div><div class="who">${esc(x.note||'Extra income')}</div><div class="sub">${esc(x.date)}</div></div><div class="amt">${inr(x.amount)}</div><button type="button" class="sm" data-xx="${esc(x.id)}" aria-label="Remove">✕</button></li>`).join(''):'<li><div class="mute">Nothing added this month. Use "Extra income" above.</div></li>';
+  const prev=S.extra.filter(x=>!(x.date||'').startsWith(mk));
+  $('extra-lbl').textContent=prev.length?`This month · ${inr(sum(prev))} in earlier months`:'This month';
+  $('extra-tot').textContent=inr(extraT);
+
+  // trip
+  $('goal-list').innerHTML=S.goals.map(g=>`<div class="ed"><input aria-label="Trip" data-gn="${esc(g.id)}" value="${esc(g.name)}"><input aria-label="Budget" type="number" placeholder="Budget ₹" data-gt="${esc(g.id)}" value="${esc(g.target??'')}"><span class="sub mute">${esc(g.month||'')}</span></div>`).join('')||'<div class="mute">No trips planned.</div>';
+  const tLeft=g&&g.target?g.target-tripSpent:null;
+  $('trip-spent').textContent=inr(tripSpent);$('trip-left').textContent=tLeft==null?'Set a budget':(tLeft<0?'Over by '+inr(-tLeft):inr(tLeft));
+  $('trip-list').innerHTML=tripX.slice().reverse().slice(0,10).map(x=>`<li><div><div class="who">${esc(x.note||'Trip expense')}</div><div class="sub">${esc(x.date)}${x.card?' · on card':' · cash/UPI'}</div></div><div class="amt">${inr(x.amount)}</div><button type="button" class="sm" data-tx="${esc(x.id)}" aria-label="Remove">✕</button></li>`).join('');
+  let tn='';
+  if(g&&!g.target)tn=`Set a budget for ${g.name}. The card has only ${inr(free)} of limit left${back?`, so collecting the ${inr(back)} owed to you first would give the trip room`:''}.`;
+  else if(g){const need=Math.max(tLeft,0),after=free-need;tn=tLeft<0?`${g.name} is ${inr(-tLeft)} over budget.`:after<0?`The rest of ${g.name} (${inr(need)}) needs ${inr(-after)} more card limit than you have. Collect money owed or pay the card first.`:`The rest of ${g.name} (${inr(need)}) fits: you'd still have ${inr(after)} of limit left.`}
+  $('trip-note').textContent=tn;$('trip-note').classList.toggle('bad',!!g&&(!g.target?free<20000:(tLeft<0||free-tLeft<0)));
+
+  // settings
+  $('s-inc').value=S.income||'';$('s-limit').value=S.limit||'';$('s-stmt').value=S.statementDay||'';$('s-out').value=out||'';
+  let sn='Add your statement day to see the date to pay by. Utilisation is usually reported on the statement date, so paying a day or two before it is what reports 0%.';
+  if(S.statementDay){const sd=+S.statementDay;let t=new Date(d.getFullYear(),d.getMonth(),sd);if(t<new Date(d.getFullYear(),d.getMonth(),d.getDate()))t=new Date(d.getFullYear(),d.getMonth()+1,sd);
+    sn=`Next statement around ${t.toLocaleDateString('en-IN',{day:'numeric',month:'short'})}. Pay ${inr(out)} a day or two before it to report 0%.`}
+  $('stmt-note').textContent=sn;$('undo').disabled=!undoStack.length;
+
+  // log
+  const lbl={spend:'Card spend',payment:'Bill payment',repaid:'Money back',lend:'Owed to you',set:'Outstanding set',extra:'Extra income',trip:'Trip expense'};
+  $('log').innerHTML=S.log.length?S.log.slice(0,30).map(e=>`<li><span class="d">${esc(e.date)}</span><span>${esc(lbl[e.kind]||e.kind)}${e.note?' · '+esc(e.note):''}</span><span class="amt">${inr(e.amount)}</span></li>`).join(''):'<li><span></span><span class="mute">Entries you add show here.</span><span></span></li>';
+}
+
+function setKind(k){kind=k;for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.k===k);
+  const show={note:k!=='repaid',person:k==='lend'||k==='spend',pick:k==='repaid',split:k==='spend',card:k==='trip'};
+  $('w-note').classList.toggle('hide',!show.note);$('w-person').classList.toggle('hide',!show.person);
+  $('w-pick').classList.toggle('hide',!show.pick);$('w-split').classList.toggle('hide',!show.split);$('w-card').classList.toggle('hide',!show.card);
+  $('w-note').firstChild.textContent=k==='extra'?'Where it came from':k==='trip'?'What for':'Note';
+  $('f-note').placeholder=k==='extra'?'e.g. side income, freelance':k==='trip'?'e.g. fuel, hotel in Jaipur':'e.g. Swiggy, petrol';
+  $('w-person').firstChild.textContent=k==='spend'?'Split with (optional)':'Person';
+  $('f-person').required=k==='lend';$('f-msg').textContent='';}
+
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setKind(b.dataset.k)});
+$('f').addEventListener('submit',e=>{e.preventDefault();if(!S)return;
+  const amt=Math.round(+$('f-amt').value||0);if(amt<=0)return;
+  const note=$('f-note').value.trim(),person=$('f-person').value.trim(),split=Math.round(+$('f-split').value||0);
+  if(kind==='spend')change(s=>{s.outstanding+=amt;if(person&&split>0)s.recv.push({id:uid(),person,note:note||'Split',amount:split,received:0})},{kind,amount:amt,note:note+(person&&split?` (${person} owes ${inr(split)})`:'')});
+  else if(kind==='payment')change(s=>{s.outstanding=Math.max(s.outstanding-amt,0)},{kind,amount:amt,note});
+  else if(kind==='extra')change(s=>{s.extra.push({id:uid(),date:today(),amount:amt,note})},{kind,amount:amt,note});
+  else if(kind==='trip'){const card=$('f-card').checked;
+    change(s=>{if(!s.goals.length)s.goals.push({id:uid(),name:'Trip',target:null,expenses:[]});const g=s.goals[0];g.expenses=g.expenses||[];g.expenses.push({id:uid(),date:today(),amount:amt,note,card});if(card)s.outstanding+=amt},{kind,amount:amt,note:note+(card?' (card)':'')});}
+  else if(kind==='lend')change(s=>{s.recv.push({id:uid(),person,note,amount:amt,received:0})},{kind,amount:amt,note:person+(note?': '+note:'')});
+  else{const id=$('f-pick').value;const r=S.recv.find(x=>x.id===id);if(!r)return;
+    change(s=>{const x=s.recv.find(q=>q.id===id);x.received=Math.min((+x.received||0)+amt,+x.amount)},{kind,amount:amt,note:r.person});}
+  $('f').reset();$('f-msg').textContent='Saved.';});
+
+document.addEventListener('click',e=>{const t=e.target;if(!S)return;
+  if(t.dataset.paid){const r=S.recv.find(x=>x.id===t.dataset.paid);if(r)change(s=>{const x=s.recv.find(q=>q.id===r.id);x.received=+x.amount},{kind:'repaid',amount:owedOf(r),note:r.person});}
+  else if(t.dataset.xx)change(s=>{s.extra=s.extra.filter(x=>x.id!==t.dataset.xx)});
+  else if(t.dataset.tx)change(s=>{const g=s.goals[0];const x=g.expenses.find(q=>q.id===t.dataset.tx);if(x&&x.card)s.outstanding=Math.max(s.outstanding-(+x.amount||0),0);g.expenses=g.expenses.filter(q=>q.id!==t.dataset.tx)});
+  else if(t.id==='clear-settled')change(s=>{s.recv=s.recv.filter(r=>owedOf(r)>0)});
+  else if(t.dataset.fx)change(s=>{s.fixed=s.fixed.filter(f=>f.id!==t.dataset.fx)});
+  else if(t.id==='fixed-add')change(s=>{s.fixed.push({id:uid(),name:'New cost',amount:0})});
+  else if(t.id==='undo'&&undoStack.length){S=JSON.parse(undoStack.pop());render();persist();}
+  else if(t.id==='s-save')change(s=>{s.income=Math.max(+$('s-inc').value||0,0);const l=+$('s-limit').value;if(l>0)s.limit=l;const sd=+$('s-stmt').value;s.statementDay=sd>=1&&sd<=31?sd:null;
+    const o=$('s-out').value;if(o!==''&&+o!==s.outstanding){s.outstanding=Math.max(+o,0);s.log.unshift({id:uid(),date:today(),kind:'set',amount:s.outstanding,note:'from Slice app'})}});
+});
+document.addEventListener('change',e=>{const t=e.target;if(!S)return;
+  if(t.dataset.fn)change(s=>{s.fixed.find(f=>f.id===t.dataset.fn).name=t.value.trim()||'Cost'});
+  else if(t.dataset.fa)change(s=>{s.fixed.find(f=>f.id===t.dataset.fa).amount=Math.max(+t.value||0,0)});
+  else if(t.dataset.gn)change(s=>{s.goals.find(g=>g.id===t.dataset.gn).name=t.value.trim()||'Trip'});
+  else if(t.dataset.gt)change(s=>{const v=+t.value;s.goals.find(g=>g.id===t.dataset.gt).target=v>0?v:null});
+  else if(t.id==='p-pay')change(s=>{s.monthlyPay=Math.max(+t.value||0,0)});
+  else if(t.id==='p-use')change(s=>{s.useCollected=t.checked});
+});
+setKind('spend');
+
+function adopt(data){S=Object.assign(blank(),data||{});for(const k of ['fixed','recv','goals','extra','log'])if(!Array.isArray(S[k]))S[k]=[];for(const g of S.goals)if(!Array.isArray(g.expenses))g.expenses=[];render();}
+function useLocal(why){local=true;let d=null;try{d=JSON.parse(localStorage.getItem('money-tracker')||'null')}catch(e){}
+  setStatus(why+' Changes are kept in this browser only.');adopt(d||blank());}
+
+(async()=>{
+  const timer=setTimeout(()=>{if(!S)setStatus('Your saved data can’t be reached yet. Still trying…')},10000);
+  try{db=window.claude&&await window.claude.use('db')}catch(e){db=null}
+  if(!db){clearTimeout(timer);useLocal('Sign in to keep your data everywhere.');return}
+  ref=db.doc('tracker/state');
+  ref.onSnapshot(snap=>{
+    if(!snap.metadata.fromCache)clearTimeout(timer);
+    if(snap.metadata.hasPendingWrites)return;
+    if(snap.exists){adopt(snap.data());setStatus('Saved to your account · updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}))}
+    else if(!snap.metadata.fromCache){adopt(blank());setStatus('No data yet. Add your first entry below.')}
+  },err=>{clearTimeout(timer);useLocal('Could not reach your saved data ('+(err&&err.code||'error')+').')});
+})();
+}
+</script>
+</body>
+</html>

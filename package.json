@@ -1,0 +1,14 @@
+{
+  "name": "money-tracker",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "netlify dev",
+    "db:seed": "node --env-file=.env scripts/seed.mjs",
+    "db:reset": "node --env-file=.env scripts/seed.mjs --reset"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}

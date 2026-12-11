@@ -1,0 +1,4 @@
+seed/
+.env
+node_modules/
+.netlify/

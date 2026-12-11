@@ -1,0 +1,459 @@
+// Money Tracker front end. Reads GET /api/state, writes through /api/entries, /api/settings, /api/fixed, /api/trips.
+// The last state is cached on the phone so the app opens instantly, then refreshes in the background.
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => { const n = Number(String(v ?? '').replace(/[,₹\s]/g, '')); return Number.isFinite(n) ? n : 0; };
+const inr = n => (n < 0 ? '−' : '') + '₹' + Math.round(Math.abs(+n || 0)).toLocaleString('en-IN');
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => iso(new Date());
+const ym = () => today().slice(0, 7);
+const monthName = (y, m) => new Date(y, m, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+const shortDate = s => new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const sum = (a, f = x => x.amount) => a.reduce((t, x) => t + (+f(x) || 0), 0);
+const CACHE = 'mt-state-v1';
+
+let S = null, lastLoad = 0, loading = null, view = 'home', kind = 'spend', shareTouched = false;
+
+// ---------------------------------------------------------------- API
+class SignedOut extends Error {}
+async function api(path, { method = 'GET', body } = {}) {
+  const r = await fetch(path, {
+    method, credentials: 'same-origin',
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new SignedOut('Signed out'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  return data;
+}
+
+function setStatus(t, bad = false) { $('status').textContent = t; $('status').classList.toggle('bad', bad); }
+
+function load() {
+  if (loading) return loading;
+  $('refresh').classList.add('spin');
+  loading = (async () => {
+    try {
+      S = await api('/api/state?month=' + ym());
+      lastLoad = Date.now();
+      try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch {}
+      showApp(); render();
+      setStatus('Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
+    } catch (e) {
+      if (e instanceof SignedOut) return;
+      showApp();
+      setStatus(navigator.onLine ? 'Could not refresh: ' + e.message : 'Offline · showing your last saved numbers', true);
+    } finally { loading = null; $('refresh').classList.remove('spin'); }
+  })();
+  return loading;
+}
+
+/** Run a write, then reload. Returns the API result, or null if it failed (error shown in the toast). */
+async function write(path, opts, okMsg) {
+  try {
+    const res = await api(path, opts);
+    await load();
+    if (okMsg) toast(okMsg);
+    return res;
+  } catch (e) {
+    if (!(e instanceof SignedOut)) toast(e.message);
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- screens
+function showLogin() {
+  $('app').hidden = true; $('login').hidden = false;
+  if ($('sheet').open) $('sheet').close();
+  setTimeout(() => $('login-pw').focus(), 50);
+}
+function showApp() { $('login').hidden = true; $('app').hidden = false; }
+
+function go(v, scrollTo) {
+  view = v;
+  for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.id !== 'v-' + v;
+  for (const b of document.querySelectorAll('.tabbar [data-view]')) {
+    if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  $('hdr-title').textContent = $('v-' + v).dataset.title;
+  try { sessionStorage.setItem('mt-view', v); } catch {}
+  if (scrollTo) $(scrollTo)?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- derived numbers
+function derive() {
+  const s = S.settings, lim = +s.card_limit || 1, out = Math.max(S.outstanding, 0);
+  const recv = S.receivables.map(r => ({ ...r, owed: Math.max(r.amount - r.received, 0) }));
+  const collect = sum(recv, r => r.owed);
+  const back = Math.min(collect, out), own = Math.max(out - collect, 0), free = Math.max(lim - out, 0);
+  const fixed = sum(S.fixed);
+  return { s, lim, out, recv, collect, back, own, free, util: out / lim * 100, fixed, plan: plan(out, back, s) };
+}
+
+function plan(out, back, s) {
+  const pay = +s.monthly_pay || 0, rows = [{ l: 'Now', v: out, c: 'first' }];
+  const d = new Date(); let bal = out, n = 0;
+  if (s.use_collected && back > 0) { bal -= back; rows.push({ l: 'Collected', v: bal }); }
+  if (pay > 0) while (bal > 0 && n < 36) { bal = Math.max(bal - pay, 0); rows.push({ l: monthName(d.getFullYear(), d.getMonth() + n), v: bal, c: bal === 0 ? 'done' : '' }); n++; }
+  return { pay, rows, months: n, done: bal <= 0, when: bal <= 0 ? rows[rows.length - 1].l : null };
+}
+
+function nextStatement(day) {
+  const d = new Date(), t0 = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  let t = at(d.getFullYear(), d.getMonth());
+  if (t < t0) t = at(d.getFullYear(), d.getMonth() + 1);
+  const payBy = new Date(t); payBy.setDate(payBy.getDate() - 2);
+  return { date: t, payBy, days: Math.round((payBy - t0) / 864e5) };
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  if (!S) return;
+  const D = derive();
+  renderHome(D); renderPeople(D); renderPlan(D); renderMore(D);
+}
+
+const TYPE = {
+  expense: 'Card spend', refund: 'Refund', card_payment: 'Bill paid', lent: 'Lent', repayment: 'Money back',
+  income: 'Income', extra_income: 'Extra income', trip_expense: 'Trip', adjustment: 'Balance set',
+};
+function actRow(e, canDelete) {
+  const down = e.type === 'refund' || e.type === 'card_payment' || e.type === 'repayment' || e.type === 'extra_income';
+  const title = e.note || e.person || TYPE[e.type];
+  const sub = [TYPE[e.type], shortDate(e.date),
+    e.person && e.note ? e.person : '',
+    e.type === 'trip_expense' ? (e.on_card ? 'on card' : 'cash/UPI') : ''].filter(Boolean).join(' · ');
+  const badge = e.source === 'email' ? ' <span class="badge">email</span>' : e.source === 'statement' ? ' <span class="badge">statement</span>' : '';
+  const amt = e.type === 'adjustment' ? (e.amount > 0 ? '+' : '') + inr(e.amount) : (down ? '+' : '') + inr(e.amount);
+  return `<li><div><div class="t">${esc(title)}</div><div class="sub">${esc(sub)}${badge}</div></div>
+    <div class="amt ${down ? 'down' : ''}">${amt}</div>
+    ${canDelete ? `<button type="button" class="x" data-act="del" data-id="${e.id}" aria-label="Delete ${esc(title)}">✕</button>` : '<span></span>'}</li>`;
+}
+const empty = t => `<li><div class="empty">${esc(t)}</div></li>`;
+const bar = (label, value, width, cls = '', rowCls = '') =>
+  `<div class="r ${rowCls}"><span>${esc(label)}</span><div class="bw"><div class="b ${cls}" style="width:${Math.max(0, Math.min(width, 100)).toFixed(1)}%"></div></div><span class="num">${value}</span></div>`;
+
+function renderHome(D) {
+  const { s, out, lim, util, back, own, free } = D;
+  $('headline').textContent = out
+    ? `${s.card_name} is ${util.toFixed(0)}% used${back ? `, and ${inr(back)} of that is owed back to you` : ''}`
+    : `${s.card_name} is clear: 0% used`;
+  $('h-out').textContent = inr(out);
+  $('h-util').textContent = util.toFixed(1) + '%';
+  $('h-util').classList.toggle('warn', util > 30);
+  $('h-lim').textContent = inr(lim);
+  const pct = v => (v / lim * 100).toFixed(2) + '%';
+  $('s-back').style.width = pct(back); $('s-own').style.width = pct(Math.min(own, lim)); $('s-free').style.width = pct(free);
+  $('lg-back').textContent = inr(back); $('lg-own').textContent = inr(own); $('lg-free').textContent = inr(free);
+  $('track').setAttribute('aria-label', `${inr(back)} owed back, ${inr(own)} your own, ${inr(free)} available of ${inr(lim)}`);
+
+  // statement reminder
+  const sc = $('stmt-card');
+  if (s.statement_day) {
+    const ns = nextStatement(s.statement_day);
+    sc.classList.toggle('urgent', out > 0 && ns.days <= 3);
+    sc.innerHTML = `<div class="when"><b>${ns.payBy.getDate()}</b><span>${ns.payBy.toLocaleDateString('en-IN', { month: 'short' })}</span></div>
+      <div class="what">${out
+        ? `<strong>Pay ${inr(out)} by ${ns.payBy.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</strong>${ns.days <= 0 ? 'That is today' : `In ${ns.days} day${ns.days === 1 ? '' : 's'}`}, so the statement on ${shortDate(iso(ns.date))} reports 0%.`
+        : `<strong>Nothing to pay</strong>The statement on ${shortDate(iso(ns.date))} will report 0%.`}</div>`;
+  } else {
+    sc.classList.remove('urgent');
+    sc.innerHTML = `<div class="when"><b>?</b><span>day</span></div><div class="what"><strong>Add your statement day</strong>Then you'll see the date to pay by so the card reports 0%.</div>`;
+  }
+
+  $('k-collect').textContent = inr(D.collect);
+  $('k-own').textContent = inr(own);
+  $('k-zero').textContent = !out ? 'Already' : D.plan.pay ? (D.plan.done ? D.plan.when : '3+ years') : 'Set a plan';
+  $('k-fixed').textContent = inr(D.fixed);
+
+  // this month
+  const bt = S.month.byType, sal = +s.income || 0, extra = bt.extra_income || 0;
+  const trip = bt.trip_expense || 0, spends = Math.max((bt.expense || 0) - (bt.refund || 0), 0);
+  const leftFixed = sal + extra - D.fixed, freeM = leftFixed - trip - spends;
+  const mx = Math.max(sal + extra, D.fixed + trip + spends, 1), w = v => Math.abs(v) / mx * 100;
+  $('m-title').textContent = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  $('flow').innerHTML =
+    bar('Salary', inr(sal), w(sal)) +
+    bar('Extra income', inr(extra), w(extra), 'in2') +
+    bar('Fixed costs', '−' + inr(D.fixed), w(D.fixed), 'out') +
+    bar('Trip spends', '−' + inr(trip), w(trip), 'out') +
+    bar('Card spends', '−' + inr(spends), w(spends), 'out') +
+    bar('Left after fixed', inr(leftFixed), w(Math.max(leftFixed, 0)), 'left', 'sum') +
+    `<div class="r free"><span>Free after all</span><span class="small mute" style="font-weight:400">${freeM < 0 ? 'Over by this much' : 'Salary + extra − everything'}</span><span class="num" style="color:var(${freeM < 0 ? '--red' : '--ok'})">${inr(freeM)}</span></div>`;
+
+  $('recent').innerHTML = S.activity.length ? S.activity.slice(0, 5).map(e => actRow(e, false)).join('') : empty('Entries you add show here. Tap + to start.');
+}
+
+function renderPeople(D) {
+  const open = D.recv.filter(r => r.owed > 0), closed = D.recv.filter(r => r.owed <= 0);
+  $('p-total').textContent = inr(D.collect);
+  $('p-sub').textContent = open.length ? `${open.length} ${open.length === 1 ? 'person' : 'amounts'} open` + (D.s.use_collected ? ' · goes to the card when collected' : '') : 'Nobody owes you anything right now.';
+  $('recv').innerHTML = open.map(r => `<li class="person">
+      <div class="top"><div class="who">${esc(r.person)}</div><div class="owed num">${inr(r.owed)}</div></div>
+      <div class="sub">${esc(r.note || 'No note')} · since ${shortDate(r.created_on)}${r.received ? ` · got ${inr(r.received)} of ${inr(r.amount)}` : ''}</div>
+      ${r.received ? `<div class="prog"><i style="width:${(r.received / r.amount * 100).toFixed(1)}%"></i></div>` : ''}
+      <div class="acts"><button type="button" class="btn sm" data-act="part" data-id="${r.id}">Got part</button>
+      <button type="button" class="btn sm pri" data-act="paid" data-id="${r.id}">Paid in full</button></div></li>`).join('');
+  $('settled-wrap').hidden = !closed.length;
+  $('settled-n').textContent = closed.length ? `(${closed.length})` : '';
+  $('settled').innerHTML = closed.map(r => `<li><div><div class="t">${esc(r.person)}</div><div class="sub">${esc(r.note || '')}</div></div><div class="amt down">${inr(r.amount)}</div><span></span></li>`).join('');
+  const names = [...new Set(D.recv.map(r => r.person))];
+  $('people').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+}
+
+function renderPlan(D) {
+  const { plan: P, out, back, s } = D;
+  if (document.activeElement !== $('p-pay')) $('p-pay').value = s.monthly_pay ? Math.round(s.monthly_pay) : '';
+  for (const c of $('p-quick').children) c.classList.toggle('on', +c.dataset.pay === Math.round(P.pay));
+  $('p-use').checked = !!s.use_collected;
+  $('ladder').innerHTML = out ? P.rows.map(r => bar(r.l, inr(r.v), out ? Math.max(r.v / out * 100, r.c === 'done' ? 2 : 0) : 0, '', r.c)).join('') : '';
+  let note;
+  if (!out) note = 'The card is at zero. Keep paying it before each statement date.';
+  else if (!P.pay) note = 'Enter how much you can clear each month to see when you reach zero.';
+  else if (!P.done) note = `At ${inr(P.pay)} a month it takes more than 3 years. Try a larger amount.`;
+  else note = `At ${inr(P.pay)} a month${s.use_collected && back ? ` plus the ${inr(back)} people owe you` : ''}, the card reaches zero by ${P.when}, in ${P.months} month${P.months === 1 ? '' : 's'}. "Net" means what you pay minus new spends that month.`;
+  if (+s.income) note += ` Salary leaves ${inr(s.income - D.fixed)} a month after fixed costs; extra income is a bonus on top.`;
+  $('plan-note').textContent = note;
+
+  // trips
+  $('trips').innerHTML = S.trips.slice().reverse().map(t => {
+    const left = t.budget ? t.budget - t.spent : null, over = left != null && left < 0;
+    let tn, bad = false;
+    if (!t.budget) { tn = `Set a budget for ${t.name}. The card has ${inr(D.free)} of limit left${back ? `; collecting the ${inr(back)} owed to you first gives the trip room` : ''}.`; bad = D.free < 20000; }
+    else if (over) { tn = `${t.name} is ${inr(-left)} over budget.`; bad = true; }
+    else { const after = D.free - left; bad = after < 0; tn = bad ? `The rest of ${t.name} (${inr(left)}) needs ${inr(-after)} more card limit than you have. Collect money owed or pay the card first.` : `The rest of ${t.name} (${inr(left)}) fits: you'd still have ${inr(after)} of limit left.`; }
+    const items = S.tripEntries.filter(x => x.trip_id === t.id).slice(0, 8);
+    return `<div class="card">
+      <div class="card-h"><h2>${esc(t.name)}</h2><button type="button" class="link" data-act="add" data-kind="trip" data-trip="${t.id}">+ Expense</button></div>
+      <label class="field">Budget (₹)<input type="text" inputmode="numeric" data-trip-budget="${t.id}" value="${t.budget ? Math.round(t.budget) : ''}" placeholder="Not set" autocomplete="off"></label>
+      ${t.budget ? `<div class="trip-prog ${over ? 'over' : ''}"><i style="width:${Math.min(t.spent / t.budget * 100, 100).toFixed(1)}%"></i></div>` : ''}
+      <div class="trip-stats"><div><span class="lbl">Spent</span><b class="num">${inr(t.spent)}</b></div>
+        <div><span class="lbl">On card</span><b class="num">${inr(t.spent_on_card)}</b></div>
+        <div><span class="lbl">${over ? 'Over' : 'Left'}</span><b class="num">${left == null ? '—' : inr(Math.abs(left))}</b></div></div>
+      ${items.length ? `<ul class="rows" style="margin-top:8px">${items.map(x => `<li><div><div class="t">${esc(x.note || 'Trip expense')}</div><div class="sub">${shortDate(x.date)} · ${x.on_card ? 'on card' : 'cash/UPI'}</div></div><div class="amt">${inr(x.amount)}</div><button type="button" class="x" data-act="del" data-id="${x.id}" aria-label="Delete">✕</button></li>`).join('')}</ul>` : ''}
+      <p class="note ${bad ? 'bad' : ''}">${esc(tn)}</p></div>`;
+  }).join('');
+}
+
+function renderMore(D) {
+  const ex = S.extra.thisMonth;
+  $('extra-list').innerHTML = ex.length
+    ? ex.map(x => `<li><div><div class="t">${esc(x.note || 'Extra income')}</div><div class="sub">${shortDate(x.date)}</div></div><div class="amt down">${inr(x.amount)}</div><button type="button" class="x" data-act="del" data-id="${x.id}" aria-label="Delete">✕</button></li>`).join('')
+    : empty('Nothing this month yet.');
+  $('extra-lbl').textContent = S.extra.earlier ? `This month · ${inr(S.extra.earlier)} earlier` : 'This month';
+  $('extra-tot').textContent = inr(sum(ex));
+
+  const fl = $('fixed-list');
+  if (!fl.contains(document.activeElement))
+    fl.innerHTML = S.fixed.map(f => `<div class="ed"><input aria-label="Name" data-fixed-name="${f.id}" value="${esc(f.name)}" autocapitalize="words">
+      <input class="r" aria-label="Amount" inputmode="numeric" data-fixed-amt="${f.id}" value="${Math.round(f.amount)}">
+      <button type="button" class="x" data-act="fixed-del" data-id="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></div>`).join('');
+  $('fixed-tot').textContent = inr(D.fixed);
+
+  if (!$('settings').contains(document.activeElement)) {
+    $('s-inc').value = D.s.income ? Math.round(D.s.income) : '';
+    $('s-limit').value = D.s.card_limit ? Math.round(D.s.card_limit) : '';
+    $('s-stmt').value = D.s.statement_day || '';
+    $('s-out').value = D.out ? +D.out.toFixed(2) : '';
+  }
+  $('stmt-note').textContent = D.s.statement_day
+    ? 'Utilisation is reported on the statement date, so paying a couple of days before it is what shows 0%.'
+    : 'Add your statement day to see the date to pay by on the home screen.';
+  $('log').innerHTML = S.activity.length ? S.activity.map(e => actRow(e, true)).join('') : empty('No activity yet.');
+}
+
+// ---------------------------------------------------------------- add sheet
+const KINDS = {
+  spend:   { label: 'Card spend',      note: 'What for',  ph: 'Swiggy, petrol, Amazon', show: ['note', 'split'] },
+  payment: { label: 'Bill paid',       note: 'Note',      ph: 'Paid from bank',         show: ['note'] },
+  repaid:  { label: 'Got money back',                                                  show: ['pick'] },
+  lend:    { label: 'Someone owes me', note: 'What for',  ph: 'Sent money, tickets',    show: ['person', 'note'] },
+  trip:    { label: 'Trip expense',    note: 'What for',  ph: 'Hotel, cab, food',       show: ['trip', 'note', 'card'] },
+  refund:  { label: 'Refund',          note: 'From',      ph: 'Amazon return',          show: ['note'] },
+  extra:   { label: 'Extra income',    note: 'From',      ph: 'Freelance, side work',   show: ['note'] },
+};
+$('kinds').innerHTML = Object.entries(KINDS).map(([k, v]) => `<button type="button" class="chip" role="radio" data-kind="${k}" aria-checked="false">${v.label}</button>`).join('');
+
+function setKind(k) {
+  kind = k; const K = KINDS[k];
+  for (const c of $('kinds').children) c.setAttribute('aria-checked', c.dataset.kind === k);
+  for (const el of $('f').querySelectorAll('[data-field]')) el.hidden = !K.show.includes(el.dataset.field);
+  $('sheet-t').textContent = K.label;
+  if (K.note) { $('f-note-l').textContent = K.note; $('f-note').placeholder = 'e.g. ' + K.ph; }
+  $('f-msg').textContent = '';
+  if (k === 'repaid') fillPick();
+  if (k === 'trip') fillTrips();
+  $('kinds').querySelector(`[data-kind="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+
+function openOwed() { return S ? S.receivables.filter(r => r.amount - r.received > 0) : []; }
+function fillPick(selectId) {
+  const open = openOwed();
+  $('f-pick').innerHTML = open.length
+    ? open.map(r => `<option value="${r.id}">${esc(r.person)}${r.note ? ' · ' + esc(r.note) : ''} (${inr(r.amount - r.received)})</option>`).join('')
+    : '<option value="">Nobody owes you anything</option>';
+  if (selectId) $('f-pick').value = String(selectId);
+  const r = open.find(x => String(x.id) === $('f-pick').value);
+  if (r && !$('f-amt').value) $('f-amt').value = Math.round(r.amount - r.received);
+}
+function fillTrips(selectId) {
+  const trips = S ? S.trips.slice().reverse() : [];
+  $('f-trip').innerHTML = trips.length ? trips.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('') : '<option value="">No trip yet (add one in Plan)</option>';
+  if (selectId) $('f-trip').value = String(selectId);
+}
+
+function openSheet(k = 'spend', preset = {}) {
+  $('f').reset();
+  shareTouched = false; $('split-box').hidden = true; $('f-card').checked = true;
+  $('f-date').value = today(); $('f-date').max = today();
+  setKind(k);
+  if (preset.rid) { $('f-amt').value = ''; fillPick(preset.rid); }
+  if (preset.trip) fillTrips(preset.trip);
+  document.body.classList.add('locked');
+  $('sheet').showModal();
+  $('f-amt').focus();
+}
+function closeSheet() { $('sheet').close(); }
+$('sheet').addEventListener('close', () => document.body.classList.remove('locked'));
+$('sheet-x').addEventListener('click', closeSheet);
+$('kinds').addEventListener('click', e => { const c = e.target.closest('[data-kind]'); if (c) setKind(c.dataset.kind); });
+$('f-pick').addEventListener('change', () => { const r = openOwed().find(x => String(x.id) === $('f-pick').value); if (r) $('f-amt').value = Math.round(r.amount - r.received); });
+
+const splitNames = () => $('f-people').value.split(',').map(s => s.trim()).filter(Boolean);
+function autoShare() {
+  const a = num($('f-amt').value), n = splitNames().length;
+  if (!shareTouched) $('f-share').value = a && n ? Math.round(a / (n + 1)) : '';
+  const sh = num($('f-share').value);
+  $('split-hint').textContent = a && n && sh ? `Card +${inr(a)} · ${n} ${n === 1 ? 'person owes' : 'people owe'} you ${inr(sh * n)} · your share ${inr(a - sh * n)}` : 'Equal split includes you; change the amount if it was not equal.';
+}
+$('f-split').addEventListener('change', () => { $('split-box').hidden = !$('f-split').checked; if ($('f-split').checked) { autoShare(); $('f-people').focus(); } });
+$('f-amt').addEventListener('input', autoShare);
+$('f-people').addEventListener('input', autoShare);
+$('f-share').addEventListener('input', () => { shareTouched = $('f-share').value !== ''; autoShare(); });
+
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const amount = num($('f-amt').value);
+  const msg = t => { $('f-msg').textContent = t; };
+  if (amount <= 0) { msg('Enter an amount.'); $('f-amt').focus(); return; }
+  const body = { kind, amount, date: $('f-date').value || today(), note: $('f-note').value.trim() };
+  if (kind === 'spend' && $('f-split').checked && splitNames().length) { body.people = splitNames(); body.share = num($('f-share').value); }
+  if (kind === 'lend') { body.person = $('f-person').value.trim(); if (!body.person) { msg('Who owes you?'); $('f-person').focus(); return; } }
+  if (kind === 'repaid') { body.receivable_id = +$('f-pick').value; if (!body.receivable_id) { msg('Nobody owes you anything right now.'); return; } }
+  if (kind === 'trip') { body.trip_id = +$('f-trip').value || null; body.on_card = $('f-card').checked; }
+
+  for (const b of [$('f-go'), $('f-go-top')]) b.disabled = true;
+  msg('');
+  try {
+    const res = await api('/api/entries', { method: 'POST', body });
+    closeSheet();
+    await load();
+    toast(`Saved ${inr(amount)} · ${KINDS[kind].label.toLowerCase()}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
+  } catch (err) {
+    if (!(err instanceof SignedOut)) msg(err.message);
+  } finally { for (const b of [$('f-go'), $('f-go-top')]) b.disabled = false; }
+});
+
+// ---------------------------------------------------------------- toast with undo
+let toastTimer, toastUndo;
+function toast(text, undo) {
+  $('toast-t').textContent = text; toastUndo = undo;
+  $('toast-undo').hidden = !undo; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; toastUndo = null; }, undo ? 6000 : 3000);
+}
+$('toast-undo').addEventListener('click', () => { const u = toastUndo; $('toast').hidden = true; toastUndo = null; u && u(); });
+
+// ---------------------------------------------------------------- taps
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || !S && t.dataset.act) return;
+  if (t.dataset.view && t.closest('.tabbar')) return go(t.dataset.view);
+  switch (t.dataset.act) {
+    case 'go': return go(t.dataset.view, t.dataset.scroll);
+    case 'add': return openSheet(t.dataset.kind || (view === 'people' ? 'lend' : 'spend'), { trip: t.dataset.trip });
+    case 'part': return openSheet('repaid', { rid: t.dataset.id });
+    case 'paid': {
+      const r = S.receivables.find(x => String(x.id) === t.dataset.id); if (!r) return;
+      t.disabled = true;
+      const res = await write('/api/entries', { method: 'POST', body: { kind: 'repaid', receivable_id: r.id, amount: r.amount - r.received, date: today() } });
+      if (res) toast(`${r.person} paid ${inr(r.amount - r.received)}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
+      return;
+    }
+    case 'del': {
+      const en = S.activity.find(x => String(x.id) === t.dataset.id) || S.tripEntries.find(x => String(x.id) === t.dataset.id) || S.extra.thisMonth.find(x => String(x.id) === t.dataset.id);
+      const extra = en && (en.type === 'lent' || en.type === 'expense') && S.receivables.some(r => r.entry_id === en.id) ? '\n\nThis also removes what people owe you from it.' : '';
+      if (!confirm(`Delete ${en ? inr(en.amount) + (en.note ? ' · ' + en.note : '') : 'this entry'}?${extra}`)) return;
+      return write('/api/entries/' + t.dataset.id, { method: 'DELETE' }, 'Deleted');
+    }
+    case 'fixed-del': return write('/api/fixed/' + t.dataset.id, { method: 'DELETE' }, 'Removed');
+  }
+  if (t.dataset.pay) { $('p-pay').value = t.dataset.pay; return write('/api/settings', { method: 'PUT', body: { monthly_pay: +t.dataset.pay } }); }
+});
+
+$('refresh').addEventListener('click', () => load());
+$('fixed-add').addEventListener('click', async () => {
+  const res = await write('/api/fixed', { method: 'POST', body: { name: 'New cost', amount: 0 } });
+  if (res) setTimeout(() => { const i = document.querySelector(`[data-fixed-name="${res.id}"]`); i && (i.focus(), i.select()); }, 50);
+});
+$('trip-new').addEventListener('click', () => {
+  const name = prompt('Trip name', 'Kashmir trip'); if (!name || !name.trim()) return;
+  write('/api/trips', { method: 'POST', body: { name: name.trim(), month: ym() } }, 'Trip added');
+});
+
+// inline edits save when the field loses focus
+document.addEventListener('change', e => {
+  const t = e.target; if (!S) return;
+  if (t.dataset.fixedName) write('/api/fixed/' + t.dataset.fixedName, { method: 'PUT', body: { name: t.value } });
+  else if (t.dataset.fixedAmt) write('/api/fixed/' + t.dataset.fixedAmt, { method: 'PUT', body: { amount: num(t.value) } });
+  else if (t.dataset.tripBudget) write('/api/trips/' + t.dataset.tripBudget, { method: 'PUT', body: { budget: num(t.value) || null } }, 'Budget saved');
+  else if (t.id === 'p-pay') write('/api/settings', { method: 'PUT', body: { monthly_pay: num(t.value) } });
+  else if (t.id === 'p-use') write('/api/settings', { method: 'PUT', body: { use_collected: t.checked } });
+});
+document.addEventListener('keydown', e => { // "Done"/return on a single inline field: commit it
+  if (e.key === 'Enter' && e.target.matches('#p-pay, [data-fixed-name], [data-fixed-amt], [data-trip-budget]')) { e.preventDefault(); e.target.blur(); }
+});
+
+$('settings').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = { income: num($('s-inc').value), statement_day: $('s-stmt').value.trim() ? num($('s-stmt').value) : null };
+  if (num($('s-limit').value) > 0) body.card_limit = num($('s-limit').value);
+  const out = $('s-out').value.trim();
+  if (out !== '' && Math.abs(num(out) - Math.max(S.outstanding, 0)) >= 0.01) {
+    if (!confirm(`Set the card outstanding to ${inr(num(out))}? The difference from ${inr(S.outstanding)} is saved as an adjustment.`)) return;
+    body.outstanding = num(out);
+  }
+  document.activeElement?.blur();
+  await write('/api/settings', { method: 'PUT', body }, 'Settings saved');
+});
+
+$('logout').addEventListener('click', async () => {
+  if (!confirm('Sign out on this device?')) return;
+  try { await api('/api/logout', { method: 'POST' }); } catch {}
+  try { localStorage.removeItem(CACHE); } catch {}
+  S = null; showLogin();
+});
+
+$('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('login-go').disabled = true; $('login-msg').textContent = '';
+  try {
+    await api('/api/login', { method: 'POST', body: { password: $('login-pw').value } });
+    $('login-pw').value = '';
+    await load();
+  } catch (err) { $('login-msg').textContent = err.message; }
+  finally { $('login-go').disabled = false; }
+});
+
+// Refresh when coming back to the app (new email-ingested spends may have arrived).
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S && Date.now() - lastLoad > 20000) load(); });
+window.addEventListener('online', () => S && load());
+
+// ---------------------------------------------------------------- boot
+try { const c = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (c && c.settings) { S = c; showApp(); render(); setStatus('Refreshing…'); } } catch {}
+try { const v = sessionStorage.getItem('mt-view'); if (v && $('v-' + v)) go(v); } catch {}
+load();
+})();

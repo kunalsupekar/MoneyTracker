@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Money Tracker</title>
+<meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0b14" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Money">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- ============ Sign in ============ -->
+<div class="login" id="login" hidden>
+  <form class="login-card" id="login-form">
+    <div class="logo" aria-hidden="true">₹</div>
+    <h1>Money Tracker</h1>
+    <p class="mute">Your Slice card, people who owe you, and the path to zero.</p>
+    <input type="text" name="username" autocomplete="username" value="me" hidden>
+    <label class="field">Password
+      <input id="login-pw" type="password" name="password" autocomplete="current-password" required enterkeyhint="go">
+    </label>
+    <button class="btn pri block" type="submit" id="login-go">Sign in</button>
+    <div class="msg bad" id="login-msg" role="alert"></div>
+  </form>
+</div>
+
+<!-- ============ App ============ -->
+<div id="app" hidden>
+  <header class="hdr">
+    <div>
+      <div class="hdr-t" id="hdr-title">Overview</div>
+      <div class="hdr-s" id="status" aria-live="polite">Loading…</div>
+    </div>
+    <button type="button" class="icon-btn" id="refresh" aria-label="Refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- Home -->
+    <section class="view" id="v-home" data-title="Overview">
+      <h1 class="headline" id="headline">Loading your numbers…</h1>
+
+      <div class="card hero">
+        <div class="hero-top">
+          <div>
+            <div class="lbl">Card outstanding</div>
+            <div class="big num" id="h-out">—</div>
+          </div>
+          <div class="pill num" id="h-util">—</div>
+        </div>
+        <div class="track" role="img" id="track" aria-label="Card limit breakdown">
+          <div class="seg back" id="s-back"></div><div class="seg own" id="s-own"></div><div class="seg free" id="s-free"></div>
+        </div>
+        <ul class="legend">
+          <li><i class="sw back"></i>Owed back by people<b class="num" id="lg-back"></b></li>
+          <li><i class="sw own"></i>Your own spending<b class="num" id="lg-own"></b></li>
+          <li><i class="sw free"></i>Still available<b class="num" id="lg-free"></b></li>
+        </ul>
+        <div class="lim mute">Limit <span class="num" id="h-lim">—</span></div>
+      </div>
+
+      <button type="button" class="card callout" id="stmt-card" data-act="go" data-view="more"></button>
+
+      <div class="kpis">
+        <button type="button" class="card kpi" data-act="go" data-view="people"><div class="lbl">To collect</div><div class="mid num" id="k-collect">—</div></button>
+        <div class="card kpi"><div class="lbl">Your own share</div><div class="mid num" id="k-own">—</div></div>
+        <button type="button" class="card kpi" data-act="go" data-view="plan"><div class="lbl">Card at zero by</div><div class="mid" id="k-zero">—</div></button>
+        <button type="button" class="card kpi" data-act="go" data-view="more"><div class="lbl">Fixed / month</div><div class="mid num" id="k-fixed">—</div></button>
+      </div>
+
+      <div class="card month-card">
+        <h2 id="m-title">This month</h2>
+        <div class="flow" id="flow"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h2>Recent</h2><button type="button" class="link" data-act="go" data-view="more" data-scroll="activity">All activity</button></div>
+        <ul class="rows" id="recent"></ul>
+      </div>
+    </section>
+
+    <!-- People -->
+    <section class="view" id="v-people" data-title="Money to collect" hidden>
+      <div class="card total-card">
+        <div class="lbl">Still owed to you</div>
+        <div class="big num" id="p-total">—</div>
+        <div class="mute small" id="p-sub"></div>
+      </div>
+      <ul class="people" id="recv"></ul>
+      <button type="button" class="btn block" data-act="add" data-kind="lend">+ Someone owes me</button>
+      <details class="card settled" id="settled-wrap" hidden>
+        <summary>Settled <span class="mute" id="settled-n"></span></summary>
+        <ul class="rows" id="settled"></ul>
+      </details>
+    </section>
+
+    <!-- Plan -->
+    <section class="view" id="v-plan" data-title="Plan" hidden>
+      <div class="card">
+        <h2>Path to zero utilisation</h2>
+        <label class="field">Net amount you clear each month (₹)
+          <input id="p-pay" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off">
+        </label>
+        <div class="chips quick" id="p-quick">
+          <button type="button" class="chip" data-pay="10000">₹10k</button>
+          <button type="button" class="chip" data-pay="15000">₹15k</button>
+          <button type="button" class="chip" data-pay="20000">₹20k</button>
+          <button type="button" class="chip" data-pay="25000">₹25k</button>
+          <button type="button" class="chip" data-pay="30000">₹30k</button>
+        </div>
+        <label class="switch"><input id="p-use" type="checkbox"><span>Put money collected from people toward the card</span></label>
+        <div class="ladder" id="ladder"></div>
+        <p class="note" id="plan-note"></p>
+      </div>
+
+      <div id="trips"></div>
+      <button type="button" class="btn block" id="trip-new">+ Plan a trip</button>
+    </section>
+
+    <!-- More -->
+    <section class="view" id="v-more" data-title="More" hidden>
+      <div class="card" id="extra">
+        <div class="card-h"><h2>Extra income</h2><button type="button" class="link" data-act="add" data-kind="extra">+ Add</button></div>
+        <ul class="rows" id="extra-list"></ul>
+        <div class="tot"><span id="extra-lbl">This month</span><span class="num" id="extra-tot"></span></div>
+      </div>
+
+      <div class="card" id="fixed">
+        <h2>Fixed every month</h2>
+        <div id="fixed-list"></div>
+        <button type="button" class="btn sm" id="fixed-add">+ Add a fixed cost</button>
+        <div class="tot"><span>Total</span><span class="num" id="fixed-tot"></span></div>
+      </div>
+
+      <form class="card" id="settings">
+        <h2>Card settings</h2>
+        <label class="field">Monthly salary (₹)<input id="s-inc" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="field">Credit limit (₹)<input id="s-limit" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="field">Statement day of month<input id="s-stmt" type="text" inputmode="numeric" placeholder="e.g. 15" autocomplete="off"></label>
+        <label class="field">Outstanding shown in the Slice app (₹)<input id="s-out" type="text" inputmode="decimal" autocomplete="off"></label>
+        <p class="note small" id="stmt-note"></p>
+        <button type="submit" class="btn pri block">Save settings</button>
+      </form>
+
+      <div class="card" id="activity">
+        <h2>Activity</h2>
+        <ul class="rows" id="log"></ul>
+      </div>
+
+      <button type="button" class="btn block ghost" id="logout">Sign out</button>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" data-view="home" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>Card</button>
+    <button type="button" data-view="people">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg>People</button>
+    <button type="button" class="add" data-act="add" aria-label="Add an entry">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button type="button" data-view="plan">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Plan</button>
+    <button type="button" data-view="more">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>More</button>
+  </nav>
+
+  <!-- Add-entry sheet -->
+  <dialog class="sheet" id="sheet" aria-labelledby="sheet-t">
+    <form id="f" novalidate>
+      <div class="sheet-h">
+        <button type="button" class="link" id="sheet-x">Cancel</button>
+        <div class="sheet-t" id="sheet-t">Add</div>
+        <button type="submit" class="link strong" id="f-go-top">Save</button>
+      </div>
+      <div class="chips kinds" id="kinds" role="radiogroup" aria-label="Kind of entry"></div>
+
+      <label class="amount-in"><span aria-hidden="true">₹</span>
+        <input id="f-amt" type="text" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount">
+      </label>
+
+      <label class="field" data-field="pick">Who paid you back
+        <select id="f-pick"></select>
+      </label>
+      <label class="field" data-field="trip">Trip
+        <select id="f-trip"></select>
+      </label>
+      <label class="field" data-field="person">Who owes you
+        <input id="f-person" type="text" list="people" autocomplete="off" autocapitalize="words" placeholder="Name">
+      </label>
+      <label class="field" data-field="note"><span id="f-note-l">What for</span>
+        <input id="f-note" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
+      </label>
+      <label class="switch" data-field="card"><input id="f-card" type="checkbox" checked><span>Paid on the Slice card</span></label>
+
+      <div data-field="split">
+        <label class="switch"><input id="f-split" type="checkbox"><span>Split with friends</span></label>
+        <div class="split" id="split-box" hidden>
+          <label class="field">Names, separated by commas
+            <input id="f-people" type="text" list="people" autocomplete="off" autocapitalize="words" placeholder="Suhas, Amit">
+          </label>
+          <label class="field">Each of them owes (₹)
+            <input id="f-share" type="text" inputmode="decimal" autocomplete="off">
+          </label>
+          <p class="small mute" id="split-hint"></p>
+        </div>
+      </div>
+
+      <label class="field">Date<input id="f-date" type="date"></label>
+      <button class="btn pri block" type="submit" id="f-go">Save</button>
+      <div class="msg bad" id="f-msg" role="alert"></div>
+    </form>
+  </dialog>
+  <datalist id="people"></datalist>
+
+  <div class="toast" id="toast" role="status" hidden><span id="toast-t"></span><button type="button" class="link" id="toast-undo">Undo</button></div>
+</div>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
