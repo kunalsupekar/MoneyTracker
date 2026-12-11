@@ -2,3 +2,4 @@ seed/
 .env
 node_modules/
 .netlify/
+CLAUDE.md
