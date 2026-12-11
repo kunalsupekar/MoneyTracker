@@ -64,13 +64,39 @@ function run() {
 
 /** The email itself, or, if it carries forwarded emails as .eml attachments, each of those. */
 function sources_(msg) {
-  const emls = msg.getAttachments({ includeInlineImages: false })
-    .filter(a => /rfc822/i.test(a.getContentType()) || /\.eml$/i.test(a.getName()));
-  if (!emls.length) return [{ ref: msg.getId(), subject: msg.getSubject(), body: msg.getPlainBody(), date: msg.getDate() }];
-  return emls.map((a, i) => {
-    const m = mimeText_(a.getDataAsString('UTF-8'));
+  let raws = msg.getAttachments({ includeInlineImages: false })
+    .filter(a => /rfc822/i.test(a.getContentType()) || /\.eml$/i.test(a.getName()))
+    .map(a => a.getDataAsString('UTF-8'));
+  // getAttachments() often leaves out attached emails ("Forward as attachment"), so read the raw message too.
+  if (!raws.length && /message\/rfc822|\.eml"?/i.test(msg.getRawContent())) raws = attachedEmails_(msg.getRawContent());
+  if (!raws.length) return [{ ref: msg.getId(), subject: msg.getSubject(), body: msg.getPlainBody(), date: msg.getDate() }];
+  return raws.map((raw, i) => {
+    const m = mimeText_(raw);
     return { ref: msg.getId() + ':' + i, subject: m.subject, body: m.text, date: m.date ? new Date(m.date) : msg.getDate() };
   });
+}
+
+/** Every email attached inside a raw MIME message (message/rfc822 parts, or .eml files). */
+function attachedEmails_(raw) {
+  const cut = raw.search(/\r?\n\r?\n/);
+  if (cut < 0) return [];
+  const head = raw.slice(0, cut).replace(/\r?\n[ \t]+/g, ' ');
+  const body = raw.slice(cut).replace(/^\r?\n\r?\n/, '');
+  const ctype = ((head.match(/^content-type:\s*([^;\r\n]+)/im) || [])[1] || '').toLowerCase().trim();
+  const enc = ((head.match(/^content-transfer-encoding:\s*(\S+)/im) || [])[1] || '').toLowerCase();
+  const isEml = /\.eml"?\s*$/im.test((head.match(/(?:file)?name\*?=\s*"?([^";\r\n]+)/i) || [])[1] || '');
+  if (ctype === 'message/rfc822' || isEml) {
+    return [enc === 'base64' ? Utilities.newBlob(Utilities.base64Decode(body.replace(/[^A-Za-z0-9+\/=]/g, ''))).getDataAsString('UTF-8') : body];
+  }
+  if (ctype.indexOf('multipart/') !== 0) return [];
+  const b = head.match(/boundary="?([^";\r\n]+)"?/i);
+  if (!b) return [];
+  const out = [];
+  for (const part of body.split('--' + b[1]).slice(1)) {
+    if (/^--/.test(part)) break;
+    out.push.apply(out, attachedEmails_(part.replace(/^\r?\n/, '')));
+  }
+  return out;
 }
 
 /**
@@ -124,7 +150,7 @@ function testParse() {
     Logger.log(`${ist_(msg.getDate())} | ${msg.getSubject()} | ${srcs.length > 1 || srcs[0].ref !== msg.getId() ? srcs.length + ' attached email(s)' : 'email'}`);
     for (const s of srcs) {
       const p = parseSlice(s.subject, s.body);
-      Logger.log('    -> ' + (p === null ? 'NOT READ: ' + s.body.slice(0, 160) : p === 'skip' ? 'not a transaction' : JSON.stringify(p)));
+      Logger.log('    -> ' + (p === null ? 'NOT READ: ' + s.body.slice(0, 160) : p === 'skip' ? 'not a transaction: ' + s.body.replace(/\s+/g, ' ').slice(0, 70) : JSON.stringify(p)));
     }
   }
 }
