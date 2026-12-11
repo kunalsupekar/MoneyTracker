@@ -108,10 +108,10 @@ function attachedEmails_(raw) {
  * Returns {kind, amount, merchant, date, rrn} | 'skip' (not a transaction) | null (looks like one, could not read).
  */
 function parseSlice(subject, body) {
-  const text = (subject + '\n' + body).replace(/[ \s]+/g, ' ');
+  const text = clean_(subject + '\n' + body);
 
   // slice atom (savings pot): "You've added ₹620 to your Vacation atom. Your updated balance is now ₹6731.95."
-  const atom = text.match(/added (?:₹|rs\.?|inr) ?([\d,]+(?:\.\d{1,2})?) to your \*?(.+?)\*? atom\b/i);
+  const atom = text.match(/added\D{0,8}?([\d,]+(?:\.\d{1,2})?)\D{0,8}?to your\W{0,3}(.+?)\W{0,3}atom\b/i);
   if (atom) return { kind: 'save', amount: Number(atom[1].replace(/,/g, '')), merchant: atom[2].trim() + ' atom', date: null, rrn: null };
   if (/\batom\b/i.test(text) && /(?:₹|rs\.?|inr) ?\d/i.test(text)) return null; // e.g. a withdrawal: format not known yet, retry later
 
@@ -150,7 +150,7 @@ function testParse() {
     Logger.log(`${ist_(msg.getDate())} | ${msg.getSubject()} | ${srcs.length > 1 || srcs[0].ref !== msg.getId() ? srcs.length + ' attached email(s)' : 'email'}`);
     for (const s of srcs) {
       const p = parseSlice(s.subject, s.body);
-      Logger.log('    -> ' + (p === null ? 'NOT READ: ' + s.body.slice(0, 160) : p === 'skip' ? 'not a transaction: ' + s.body.replace(/\s+/g, ' ').slice(0, 70) : JSON.stringify(p)));
+      Logger.log('    -> ' + (p === null ? 'NOT READ: ' + clean_(s.body).slice(0, 300) : p === 'skip' ? 'not a transaction: ' + clean_(s.body).slice(0, 70) : JSON.stringify(p)));
     }
   }
 }
@@ -239,4 +239,13 @@ function toIso_(dd, mm, yy) {
   const day = Number(dd);
   if (!m || m > 12 || day < 1 || day > 31 || y < 2020) return null;
   return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Email text with invisible characters removed and all whitespace (incl. non-breaking) collapsed to one space. */
+function clean_(s) {
+  return String(s || '')
+    .replace(/&zwnj;|&zwj;|&shy;|[​-‏⁠﻿­͏]/gi, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/[\s ]+/g, ' ')
+    .trim();
 }
