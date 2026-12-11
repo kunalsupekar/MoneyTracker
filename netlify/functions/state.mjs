@@ -14,7 +14,7 @@ export default handle(async (req) => {
 
   const sql = db();
   const [settings, fixed, trips, receivables, outstanding, byType, spendBy, extraThis, extraBefore,
-         savingsTotal, savingsMonth, savingsWhere, activity, tripEntries] =
+         savingsTotal, savingsMonth, savingsWhere, savingsEntries, activity, tripEntries] =
     await sql.transaction([
       sql`select card_name, card_limit::float8, statement_day, income::float8, monthly_pay::float8, use_collected
           from settings where id = 1`,
@@ -41,6 +41,8 @@ export default handle(async (req) => {
                  sum(case when type = 'saving' then amount else -amount end)::float8 as total
           from entries where type in ('saving', 'saving_withdrawal')
           group by 1 having sum(case when type = 'saving' then amount else -amount end) <> 0 order by 2 desc`,
+      sql`select id, date::text, type, amount::float8, coalesce(nullif(note, ''), 'Savings') as place, source from entries
+          where type in ('saving', 'saving_withdrawal') order by date desc, id desc limit 300`,
       sql`select id, date::text, type, amount::float8, note, person, category, on_card, source, trip_id, receivable_id
           from entries order by date desc, id desc limit 150`,
       sql`select id, trip_id, date::text, amount::float8, note, on_card from entries
@@ -59,7 +61,7 @@ export default handle(async (req) => {
     receivables,
     month: { key: month, byType: Object.fromEntries(byType.map(r => [r.type, r.total])), spend },
     extra: { thisMonth: extraThis, earlier: extraBefore[0].total },
-    savings: { total: savingsTotal[0].amount, thisMonth: savingsMonth[0].total, byWhere: savingsWhere },
+    savings: { total: savingsTotal[0].amount, thisMonth: savingsMonth[0].total, byWhere: savingsWhere, entries: savingsEntries },
     categories: CATEGORIES,
     activity,
     tripEntries,

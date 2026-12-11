@@ -258,3 +258,16 @@ dialog.sheet[open]{animation:up .25s cubic-bezier(.2,.8,.2,1)}
 @media (min-width:900px){
   #v-spends>.month-nav,#v-spends>.sp-list-card,#v-plan>#savings{grid-column:1/-1}
 }
+
+/* ---------- savings places ---------- */
+.sv-places{margin-top:10px;border-top:1px solid var(--line)}
+.sv-place{border-bottom:1px solid var(--line)}
+.sv-place summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px;cursor:pointer;list-style:none;font-weight:500}
+.sv-place summary::-webkit-details-marker{display:none}
+.sv-place summary::after{content:"›";color:var(--mute);font-size:20px;transition:transform .2s}
+.sv-place[open] summary::after{transform:rotate(90deg)}
+.sv-place summary .amt{margin-left:auto;font-weight:600}
+.sv-place .rows{padding-left:4px}
+.sv-set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;padding:4px 0 14px}
+.sv-set .field{margin-top:6px}
+.sv-set .btn{min-height:48px}

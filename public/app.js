@@ -279,13 +279,42 @@ function renderMore(D) {
 }
 
 function renderSavings() {
-  const sv = S.savings || { total: 0, thisMonth: 0, byWhere: [] };
+  const sv = S.savings || { total: 0, thisMonth: 0, byWhere: [], entries: [] };
   $('sv-total').textContent = inr(sv.total);
   $('sv-month').textContent = sv.thisMonth
-    ? `${sv.thisMonth > 0 ? 'Saved' : 'Took out'} ${inr(Math.abs(sv.thisMonth))} this month`
+    ? `${sv.thisMonth > 0 ? 'Saved' : 'Took out'} ${inr(Math.abs(sv.thisMonth))} this month. Tap a place to see or fix its entries.`
     : 'Nothing saved yet this month. Add savings you already have too, so the total is right.';
-  $('sv-where').innerHTML = sv.byWhere.map(w => `<li><div class="t">${esc(w.name)}</div><div class="amt">${inr(w.total)}</div><span></span></li>`).join('');
+  const open = new Set([...document.querySelectorAll('#sv-where details[open]')].map(d => d.dataset.place));
+  const entries = sv.entries || [];
+  $('sv-where').innerHTML = sv.byWhere.map(w => {
+    const list = entries.filter(e => e.place === w.name);
+    return `<details class="sv-place" data-place="${esc(w.name)}" ${open.has(w.name) ? 'open' : ''}>
+      <summary><span class="t">${esc(w.name)}</span><span class="amt num">${inr(w.total)}</span></summary>
+      <ul class="rows">${list.map(e => `<li><div><div class="t">${e.type === 'saving' ? 'Added' : 'Took out'}</div>
+          <div class="sub">${shortDate(e.date)}${e.source === 'email' ? ' <span class="badge">email</span>' : ''}</div></div>
+        <div class="amt ${e.type === 'saving' ? '' : 'down'}">${e.type === 'saving' ? '' : '−'}${inr(e.amount)}</div>
+        <button type="button" class="x" data-act="del" data-id="${e.id}" aria-label="Delete ${inr(e.amount)} ${esc(w.name)}">✕</button></li>`).join('')}</ul>
+      <form class="sv-set" data-place="${esc(w.name)}" data-total="${w.total}">
+        <label class="field">Correct the balance to (₹)<input type="text" inputmode="decimal" placeholder="Balance shown in the app" autocomplete="off"></label>
+        <button type="submit" class="btn sm pri">Set balance</button>
+      </form>
+    </details>`;
+  }).join('');
 }
+
+// "Correct the balance": record the difference as a saving or a withdrawal under the same name.
+$('sv-where').addEventListener('submit', async e => {
+  const f = e.target.closest('.sv-set'); if (!f) return;
+  e.preventDefault();
+  const input = f.querySelector('input'), target = num(input.value);
+  if (input.value.trim() === '' || target < 0) { input.focus(); return; }
+  const place = f.dataset.place, diff = Math.round((target - Number(f.dataset.total)) * 100) / 100;
+  if (!diff) { toast(`${place} is already ${inr(target)}`); return; }
+  if (!confirm(`Set ${place} to ${inr(target)}? This adds ${diff > 0 ? 'a saving' : 'a withdrawal'} of ${inr(Math.abs(diff))}.`)) return;
+  input.blur();
+  const res = await write('/api/entries', { method: 'POST', body: { kind: diff > 0 ? 'save' : 'withdraw', amount: Math.abs(diff), note: place, date: today() } });
+  if (res) toast(`${place} set to ${inr(target)}`, () => write('/api/entries/' + res.id, { method: 'DELETE' }, 'Undone'));
+});
 
 // ---------------------------------------------------------------- spends (by month and category)
 const SP = { month: ym(), data: null, filter: null, loading: false };
@@ -499,7 +528,7 @@ document.addEventListener('click', async e => {
       return;
     }
     case 'del': {
-      const en = S.activity.find(x => String(x.id) === t.dataset.id) || S.tripEntries.find(x => String(x.id) === t.dataset.id) || S.extra.thisMonth.find(x => String(x.id) === t.dataset.id);
+      const en = S.activity.find(x => String(x.id) === t.dataset.id) || S.tripEntries.find(x => String(x.id) === t.dataset.id) || S.extra.thisMonth.find(x => String(x.id) === t.dataset.id) || (S.savings.entries || []).map(x => ({ ...x, note: x.place })).find(x => String(x.id) === t.dataset.id);
       const extra = en && (en.type === 'lent' || en.type === 'expense') && S.receivables.some(r => r.entry_id === en.id) ? '\n\nThis also removes what people owe you from it.' : '';
       if (!confirm(`Delete ${en ? inr(en.amount) + (en.note ? ' · ' + en.note : '') : 'this entry'}?${extra}`)) return;
       return write('/api/entries/' + t.dataset.id, { method: 'DELETE' }, 'Deleted');
