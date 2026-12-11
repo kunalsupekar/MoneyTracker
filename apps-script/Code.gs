@@ -84,6 +84,11 @@ function sources_(msg) {
 function parseSlice(subject, body) {
   const text = (subject + '\n' + body).replace(/[ \s]+/g, ' ');
 
+  // slice atom (savings pot): "You've added ₹620 to your Vacation atom. Your updated balance is now ₹6731.95."
+  const atom = text.match(/added (?:₹|rs\.?|inr) ?([\d,]+(?:\.\d{1,2})?) to your \*?(.+?)\*? atom\b/i);
+  if (atom) return { kind: 'save', amount: Number(atom[1].replace(/,/g, '')), merchant: atom[2].trim() + ' atom', date: null, rrn: null };
+  if (/\batom\b/i.test(text) && /(?:₹|rs\.?|inr) ?\d/i.test(text)) return null; // e.g. a withdrawal: format not known yet, retry later
+
   let kind = null;
   if (/\bspent on your slice/i.test(text) || /spent (?:on|using|via)/i.test(text)) kind = 'spend';
   else if (/refund|reversal|reversed|credited back/i.test(text)) kind = 'refund';          // TODO confirm with a refund email
