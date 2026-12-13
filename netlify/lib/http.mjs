@@ -52,9 +52,20 @@ export function isSignedIn(req) {
 }
 
 /** Wraps a handler: checks the session (unless auth:false) and turns errors into JSON. */
+/** A page load from the address bar or a link (not a script's fetch). Older browsers without Sec-Fetch-* headers: go by Accept. */
+function isBrowserNavigation(req) {
+  if (req.method !== 'GET') return false;
+  const mode = req.headers.get('sec-fetch-mode');
+  if (mode) return mode === 'navigate';
+  return (req.headers.get('accept') || '').includes('text/html');
+}
+
 export function handle(fn, { auth = true } = {}) {
   return async (req, context) => {
     try {
+      // Someone typed an /api/... address into the browser: send them to the app instead of showing raw data.
+      // The app's own fetch() calls send Sec-Fetch-Mode: cors/same-origin, never "navigate".
+      if (isBrowserNavigation(req)) return new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store' } });
       if (auth && !isSignedIn(req)) return json({ error: 'Sign in first' }, 401);
       return await fn(req, context);
     } catch (e) {
