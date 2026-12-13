@@ -838,12 +838,14 @@ $('settings').addEventListener('submit', async e => {
   await write('/api/settings', { method: 'PUT', body }, 'Settings saved');
 });
 
-$('logout').addEventListener('click', async () => {
+async function signOut() {
   if (!confirm('Sign out on this device?')) return;
   try { await api('/api/logout', { method: 'POST' }); } catch {}
   try { localStorage.removeItem(CACHE); } catch {}
   S = null; showLogin();
-});
+}
+$('logout').addEventListener('click', signOut);
+$('logout-top').addEventListener('click', signOut);
 
 $('login-form').addEventListener('submit', async e => {
   e.preventDefault();
