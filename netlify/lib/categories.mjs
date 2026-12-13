@@ -1,7 +1,7 @@
 // Spending categories, guessed from the merchant or note. The first matching rule wins; you can
 // change any entry's category in the app, and add merchants here when a guess keeps being wrong.
 export const CATEGORIES = ['Food', 'Groceries', 'Shopping', 'Travel', 'Fuel', 'Bills', 'Entertainment',
-  'Health', 'Education', 'Personal', 'Family', 'Other'];
+  'Health', 'Education', 'Personal', 'Family', 'Payment gateway', 'Other'];
 
 const RULES = [
   ['Food',          /swiggy|zomato|restaurant|caf[eé]|domino|pizza|kfc|mcdonald|burger|starbucks|chai|biryani|dine|eatclub|box8|bakery|haldiram|food/i],
@@ -14,6 +14,8 @@ const RULES = [
   ['Shopping',      /amazon|flipkart|myntra|ajio|meesho|nykaa|tata ?cliq|decathlon|ikea|croma|reliance digital|lifestyle|shoppers stop|zara|\bh&m\b|uniqlo|westside|mall/i],
   ['Education',     /udemy|coursera|course|school|college|tuition|kindle|exam/i],
   ['Personal',      /salon|\bspa\b|urban ?company|barber|laundry|grooming/i],
+  // last, so a known merchant behind the gateway (e.g. "Swiggy via Razorpay") still gets its own category
+  ['Payment gateway', /razorpay|\bpayu\b|cashfree|ccavenue|billdesk|paytm|phonepe|pine ?labs|juspay|easebuzz|instamojo|stripe|paypal|payment gateway/i],
 ];
 
 export function guessCategory(text, fallback = 'Other') {

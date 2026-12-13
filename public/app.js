@@ -154,7 +154,7 @@ const TYPE = {
   saving: 'Saved', saving_withdrawal: 'From savings',
 };
 const ICON = { Food: '🍔', Groceries: '🛒', Shopping: '🛍️', Travel: '✈️', Fuel: '⛽', Bills: '🧾', Entertainment: '🎬',
-  Health: '💊', Education: '📚', Personal: '💇', Family: '👪', Other: '•' };
+  Health: '💊', Education: '📚', Personal: '💇', Family: '👪', 'Payment gateway': '💳', Other: '•' };
 const typeLabel = e => (e.type === 'expense' && !e.on_card ? 'Bank spend' : TYPE[e.type] || e.type);
 function actRow(e, canDelete) {
   const down = e.type === 'refund' || e.type === 'card_payment' || e.type === 'repayment' || e.type === 'extra_income';
