@@ -662,7 +662,7 @@ function openSheet(k = 'spend', preset = {}) {
   $('f').reset();
   shareTouched = false; $('split-box').hidden = true; $('f-card').checked = true;
   $('f-date').value = today(); $('f-date').max = today();
-  setPaid(preset.paid || 'bank'); cat = ''; fillCats(); // Slice spends arrive by email, so manual spends are usually bank/UPI
+  setPaid(preset.paid || 'card'); cat = ''; fillCats(); // most spends are on the Slice card
   fwEntry = null; setKind(k);
   if (preset.rid) { $('f-amt').value = ''; fillPick(preset.rid); }
   if (preset.trip) fillTrips(preset.trip);
@@ -856,7 +856,7 @@ $('login-form').addEventListener('submit', async e => {
   finally { $('login-go').disabled = false; }
 });
 
-// Refresh when coming back to the app (new email-ingested spends may have arrived).
+// Refresh when coming back to the app (another device may have added entries).
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S && Date.now() - lastLoad > 20000) load(); });
 window.addEventListener('online', () => S && load());
 
